@@ -1,5 +1,5 @@
 
-function plot_figura4_vital_signs(rpm,bpm,info,output_dir)
+function plot_figure4_vital_signs(rpm,bpm,info,output_dir)
 % FIGURE 4 - RESPIRATORY AND CARDIAC SIGNAL EXTRACTION
 
 if nargin < 4 || isempty(output_dir)
@@ -129,7 +129,6 @@ ylabel('Phase (rad)');
 
 title('(d) Filtered cardiac signal');
 
-% Display a shorter interval for visual clarity
 if t_hr(end) >= 20
     xlim([10 20]);
 else
@@ -139,8 +138,6 @@ end
 % ---------------------------------------------------------
 % (e) CARDIAC SPECTRUM
 % ---------------------------------------------------------
-
-
 ax5 = nexttile(tl);
 
 plot(f_hr,P_hr_db,'LineWidth',1.1, ...

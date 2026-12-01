@@ -1,5 +1,5 @@
 
-function plot_figura3_iq_correction(info, output_dir)
+function plot_figure3_iq_correction(info, output_dir)
 % FIGURE 3 - FREQUENCY OFFSET COMPENSATION
 % AND DYNAMIC I/Q CENTERING IN ECHO
 
@@ -59,7 +59,7 @@ center = center(1:N2);
 iq_corrected = iq_corrected(1:N2);
 
 % ---------------------------------------------------------
-% FIGURE
+% FIGURES
 % ---------------------------------------------------------
 
 fig = figure( ...
@@ -165,8 +165,9 @@ legend('Real center','Imaginary center', ...
        'Location','best');
 
 title('(c) Time-varying I/Q center estimation');
-
+% ---------------------------------------------------------
 % Detect final segment with unchanged center
+% ---------------------------------------------------------
 dc = abs(diff(center));
 
 tol = max(1e-10,1e-6*max(abs(center)));
@@ -187,8 +188,6 @@ if ~isempty(last_change)
 
     end
 end
-
-
 
 % ---------------------------------------------------------
 % (d) I/Q AFTER DYNAMIC CENTERING
@@ -215,8 +214,9 @@ legend('Centered I/Q trajectory','Origin', ...
        'Location','best');
 
 title('(d) I/Q trajectory after dynamic centering');
-
+% ---------------------------------------------------------
 % Common axis limits for I/Q comparison
+% ---------------------------------------------------------
 all_iq = [iq_offset(:); iq_corrected(:); center(:)];
 
 lim = 1.05 * max(abs([real(all_iq); imag(all_iq)]));
@@ -227,9 +227,6 @@ set([ax2 ax4], ...
 
 axis(ax2,'square');
 axis(ax4,'square');
-% ---------------------------------------------------------
-% FORMATTING
-% ---------------------------------------------------------
 
 set([ax1 ax2 ax3 ax4], ...
     'FontName','Arial', ...

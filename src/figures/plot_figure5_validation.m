@@ -1,8 +1,8 @@
-
-function plot_figura5_validation( ...
+function plot_figure5_validation( ...
     rpmA,bpmA,infoA,rpmB,bpmB,infoB,output_dir)
+% ---------------------------------------------------------
 % FIGURE 5 - CONFIDENCE-BASED VALIDATION AND REJECTION
-
+% ---------------------------------------------------------
 if nargin < 7 || isempty(output_dir)
     output_dir = fullfile(pwd,'paper_figures');
 end
@@ -10,8 +10,9 @@ end
 if ~exist(output_dir,'dir')
     mkdir(output_dir);
 end
-
+% ---------------------------------------------------------
 % Validate selected examples
+% ---------------------------------------------------------
 assert(isfinite(bpmA), ...
     'Recording A must have an accepted HR estimate.');
 

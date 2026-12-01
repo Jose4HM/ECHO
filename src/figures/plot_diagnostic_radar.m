@@ -1,12 +1,5 @@
-function plot_diagnostico_radar(rx_raw, cfg, iq_bb, Fs_bb, rpm, bpm, info)
+function plot_diagnostic_radar(rx_raw, cfg, iq_bb, Fs_bb, rpm, bpm, info)
 %PLOT_DIAGNOSTICO_RADAR Panel de 9 graficas de diagnostico de la cadena.
-%
-%   Estaba como funcion LOCAL dentro de main.m, asi que solo se podia usar
-%   desde una captura en vivo. Extraida a archivo propio para poder
-%   redibujar capturas guardadas (ver replotear.m).
-%
-%   Usa las senales que el procesador realmente empleo (info), sin
-%   recalcular nada: las graficas y el resultado no pueden discrepar.
 
 Fs_raw = cfg.fs;
 rx_raw = rx_raw(:);
@@ -19,8 +12,9 @@ sgtitle(sprintf(['Diagnostico radar | RR %.1f rpm | HR %.1f bpm | ' ...
     '|c|/R = %.0f | arco %.2f rad'], rpm, bpm, ...
     info.center_offset_ratio, info.arc_span_rad), ...
     'FontWeight', 'bold', 'FontSize', 13);
-
-% ---- 1) Envolvente RX por bloque a lo largo de toda la captura --------
+% ---------------------------------------------------------
+% 1) Block-by-block RX envelope throughout the entire capture
+% ---------------------------------------------------------
 subplot(3, 3, 1);
 if isfield(cfg, 'block_peak') && isfield(cfg, 'block_rms')
     n_blk = numel(cfg.block_peak);
@@ -46,45 +40,51 @@ else
     grid on; xlabel('ms'); ylabel('amplitud');
     title('RX cruda (cw.m sin instrumentar)');
 end
-
-% ---- 2) Constelacion IQ SIN centrar: aqui se ve el arco y su centro ----
+% ---------------------------------------------------------
+% 2) IQ Constellation WITHOUT centering: here you can see the arc and its center
+% ---------------------------------------------------------
 subplot(3, 3, 2);
 idx_c = round(linspace(1, numel(iq_bb), min(8000, numel(iq_bb))));
 plot(real(iq_bb(idx_c)), imag(iq_bb(idx_c)), '.', 'MarkerSize', 3); hold on;
 plot(0, 0, 'r+', 'MarkerSize', 10, 'LineWidth', 1.5);
 axis equal; grid on; xlabel('I'); ylabel('Q');
 title(sprintf('Constelacion IQ @%.0f Hz (+ = origen)', Fs_bb));
-
-% ---- 3) FFT cruda: debe verse el tono low-IF -------------------------
+% ---------------------------------------------------------
+% 3) Raw FFT: The low-IF tone must be visible
+% ---------------------------------------------------------
 subplot(3, 3, 3);
 plot_fft_complex(rx_raw, Fs_raw, 262144, [-150 150], 1e3);
 xline(cfg.tx_tone_hz/1e3, '--r', sprintf('%.0f kHz', cfg.tx_tone_hz/1e3), ...
     'LabelVerticalAlignment', 'bottom');
 grid on; xlabel('kHz'); ylabel('dB');
 title('FFT RX cruda antes del frontend');
-
-% ---- 4) Fase demodulada en el tiempo ---------------------------------
+% ---------------------------------------------------------
+% 4) Time-demodulated phase
+% ---------------------------------------------------------
 subplot(3, 3, 4);
 t_phi = (0:numel(info.phi)-1).' / info.Fs;
 plot(t_phi, info.phi, 'LineWidth', 0.8);
 grid on; xlabel('s'); ylabel('rad');
 title('Fase desenvuelta (centro del circulo restado)');
-
-% ---- 5) Senal de respiracion en el tiempo ----------------------------
+% ---------------------------------------------------------
+% 5) A Breath of Fresh Air Over Time
+% ---------------------------------------------------------
 subplot(3, 3, 5);
 t_x = (0:numel(info.x_rr)-1).' / info.Fs;
 plot(t_x, info.x_rr, 'LineWidth', 1.0);
 grid on; xlabel('s'); ylabel('rad');
 title(sprintf('Respiracion filtrada (%.1f rpm)', rpm));
-
-% ---- 6) Senal cardiaca en el tiempo ----------------------------------
+% ---------------------------------------------------------
+% 6) Heart Signal Over Time
+% ---------------------------------------------------------
 subplot(3, 3, 6);
 t_h = (0:numel(info.x_hr)-1).' / info.Fs;
 plot(t_h, info.x_hr, 'LineWidth', 0.8);
 grid on; xlabel('s'); ylabel('rad');
 title(sprintf('Cardiaca filtrada (%.1f bpm)', bpm));
-
-% ---- 7) FFT respiracion ----------------------------------------------
+% ---------------------------------------------------------
+% 7) FFT Breathing
+% ---------------------------------------------------------
 subplot(3, 3, 7);
 plot(info.f_rr_axis, 20*log10(info.P_rr + 1e-12), 'LineWidth', 1.1); hold on;
 xline(info.f_rr_est, '--r', sprintf('%.1f rpm', rpm), 'LabelVerticalAlignment', 'bottom');
@@ -92,12 +92,12 @@ xline(0.10, ':k', '6 rpm');
 xline(0.75, ':k', '45 rpm');
 grid on; xlim([0 1.2]); xlabel('Hz'); ylabel('dB');
 title('FFT respiracion');
-
-% ---- 8) FFT cardiaca --------------------------------------------------
+% ---------------------------------------------------------
+% 8) Cardiac FFT
+% ---------------------------------------------------------
 subplot(3, 3, 8);
 plot(info.f_hr_axis, 20*log10(info.P_hr + 1e-12), 'LineWidth', 1.1); hold on;
 xline(info.f_hr_est, '--r', sprintf('%.1f bpm', bpm), 'LabelVerticalAlignment', 'bottom');
-% Marcar donde caen los armonicos de respiracion: es lo que hay que evitar
 for h = 2:6
     fh = h * info.f_rr_est;
     if fh > 0.4 && fh < 3.6
@@ -106,8 +106,9 @@ for h = 2:6
 end
 grid on; xlim([0.4 3.6]); xlabel('Hz'); ylabel('dB');
 title('FFT cardiaca (gris = armonicos de RR)');
-
-% ---- 9) Consistencia de HR por ventanas -------------------------------
+% ---------------------------------------------------------
+% 9) HR Consistency by Window
+% ---------------------------------------------------------
 subplot(3, 3, 9);
 if ~isempty(info.hr_window_bpm)
     stem(1:numel(info.hr_window_bpm), info.hr_window_bpm, 'filled'); hold on;
@@ -121,8 +122,9 @@ else
     axis off;
 end
 end
-
-% =========================================================================
+% ---------------------------------------------------------
+% Auxiliar function
+% ---------------------------------------------------------
 function plot_fft_complex(x, Fs, nfft_max, xlim_values, unit_scale)
 x = x(:);
 N = min(numel(x), nfft_max);

@@ -1,13 +1,13 @@
 function [rpm, bpm, info, front_info] = replotear(archivo, mostrar_figura, generar_figuras_paper, directorio_figuras)
-%REPLOTEAR Reprocesa una captura .mat usando el pipeline actual.
+%REPLOT Reprocess a .mat capture using the current pipeline.
 %
-% Uso:
-%   [rpm,bpm,info] = replotear('captura.mat');
+% Usage:
+%   [rpm,bpm,info] = replot('capture.mat');
 %
-% El .mat debe contener:
-%   rx_continuous (o rx)
+% The .mat file must contain:
+%   rx_continuous (or rx)
 %   cfg
-% Valores predeterminados
+% Default values
 if nargin < 2 || isempty(mostrar_figura)
     mostrar_figura = true;
 end
@@ -19,10 +19,6 @@ end
 if nargin < 4 || isempty(directorio_figuras)
     directorio_figuras = fullfile(pwd, 'tests', 'paper_figures');
 end
-
-% ---------------------------------------------------------
-% PROJECT DIRECTORY CONFIGURATION
-% ---------------------------------------------------------
 
 analysis_dir = fileparts(mfilename('fullpath'));
 project_dir = fileparts(analysis_dir);
@@ -49,7 +45,7 @@ end
 S = load(archivo);
 
 % ---------------------------------------------------------
-% 1. CARGAR CAPTURA CRUDA
+% 1. Load raw capture
 % ---------------------------------------------------------
 if isfield(S,'rx_continuous')
     rx = S.rx_continuous;
@@ -75,14 +71,14 @@ fprintf('Duracion cruda: %.1f s\n', numel(rx)/cfg.fs);
 fprintf('========================================\n');
 
 % ---------------------------------------------------------
-% 2. LOW-IF -> BANDA BASE
+% 2. LOW-IF > BASE BAND
 % ---------------------------------------------------------
 fprintf('\nEjecutando front-end DSP...\n');
 
 [iq, Fs, front_info] = frontend_dsp(rx, cfg);
 
 % ---------------------------------------------------------
-% 3. FILTROS FISIOLOGICOS ACTUALES
+% 3. CURRENT PHYSIOLOGICAL FILTERS
 % ---------------------------------------------------------
 fc_hp = 0.04;
 
@@ -99,11 +95,11 @@ dLP_rr = designfilt('lowpassiir', ...
 fprintf('Filtro fisiologico: HP %.2f Hz.\n',fc_hp);
 
 % ---------------------------------------------------------
-% 4. PROCESAMIENTO ACTUAL
+% 4. CURRENT PROCESSING
 % ---------------------------------------------------------
 [rpm,bpm,info] = processing_vital_signs( ...
     iq, Fs, dHP, dLP_rr);
-% Incorporar diagnosticos del frontend
+
 info.lowif_nominal_hz = front_info.nominal_hz;
 info.lowif_measured_hz = front_info.measured_hz;
 info.lowif_offset_hz = front_info.offset_hz;
@@ -111,7 +107,7 @@ info.lowif_contrast_db = front_info.contrast_db;
 info.lowif_exceeded_2khz = front_info.exceeded_2khz;
 info.lowif_mix_frequency_hz = front_info.mix_frequency_hz;
 % ---------------------------------------------------------
-% 5. RESULTADOS
+% 5. RESULTS
 % ---------------------------------------------------------
 fprintf('\n=============================\n');
 fprintf('RESULTADOS\n');
@@ -151,23 +147,17 @@ end
 
 fprintf('=============================\n');
 
-
-% Regenerar exactamente el mismo diagnostico visual a partir de la captura.
-% La figura no interviene en los calculos: solo representa los resultados
-% que se acaban de obtener con el pipeline actual.
-% Diagnóstico completo de ECHO
 if mostrar_figura
-    plot_diagnostico_radar(rx, cfg, iq, Fs, rpm, bpm, info);
+    plot_diagnostic_radar(rx, cfg, iq, Fs, rpm, bpm, info);
 end
 
-% Figuras científicas para el paper SoftwareX
 if generar_figuras_paper
 
     if ~exist(directorio_figuras, 'dir')
         mkdir(directorio_figuras);
     end
 
-    plot_figura2_frontend( ...
+    plot_figur32_frontend( ...
         rx, cfg, iq, Fs, front_info, directorio_figuras);
 
 end
