@@ -131,7 +131,12 @@ Some scripts still use earlier names. Align these references with the current fi
 | [replotear.m](src/replotear.m) | For optional plotting, align the calls to `plot_diagnostic_radar` and `plot_figure2_frontend` and check that the function declarations match their filenames. The offline example above runs with plotting disabled. |
 
 ## License
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-Copyright © 2026 Jose A. Hancco Mamani.
+ECHO is free software released under the [GNU General Public License v3.0](LICENSE). You can redistribute it and modify it under the terms of that license; any distributed derivative work must also be released under GPL v3 with its source code.
 
-The ECHO source code is released under the GNU General Public License, version 3 only (SPDX identifier `GPL-3.0-only`). See [LICENSE](LICENSE) for the full terms. This open-source license applies to the software. The SoftwareX article's open-access terms and the OSF dataset's terms are specified separately by their respective records.
+## How to cite
+
+If you use ECHO, please cite:
+
+> Hancco Mamani, J. A., and Hilario Tacuri, A. ECHO: MATLAB software for contactless respiratory-rate and heart-rate estimation using SDR-based continuous-wave radar. *SoftwareX*, 202X.
