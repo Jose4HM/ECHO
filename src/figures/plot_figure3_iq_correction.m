@@ -1,4 +1,3 @@
-
 function plot_figure3_iq_correction(info, output_dir)
 % FIGURE 3 - FREQUENCY OFFSET COMPENSATION
 % AND DYNAMIC I/Q CENTERING IN ECHO
@@ -19,13 +18,18 @@ for k = 1:numel(required)
     end
 end
 
+scriptDir = fileparts(mfilename('fullpath'));
+
 if nargin < 2 || isempty(output_dir)
-    output_dir = fullfile(pwd,'paper_figures');
+    output_dir = fullfile(scriptDir, 'paper_figures');
+else
+    output_dir = fullfile(scriptDir, output_dir);
 end
 
-if ~exist(output_dir,'dir')
+if ~exist(output_dir, 'dir')
     mkdir(output_dir);
 end
+
 
 % ---------------------------------------------------------
 % DATA

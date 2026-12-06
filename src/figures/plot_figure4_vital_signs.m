@@ -1,4 +1,3 @@
-
 function plot_figure4_vital_signs(rpm,bpm,info,output_dir)
 % FIGURE 4 - RESPIRATORY AND CARDIAC SIGNAL EXTRACTION
 
@@ -60,7 +59,7 @@ grid on;
 xlabel('Processed time (s)');
 ylabel('Phase (rad)');
 
-title('(a) Detrended and high-pass filtered phase');
+title('(a) High-pass filtered phase');
 
 xlim([0 t(end)]);
 

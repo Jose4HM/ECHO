@@ -3,17 +3,11 @@
 % ECHO - SoftwareX
 %
 % Data source:
-% benchmarks/resultados_ablacion_ECHO*.xlsx
+% benchmarks/M1_results_ablation_ECHO.xlsx
 % Workbook sheets: Resultados and Resumen
-%
-% RR: 60 accepted estimates
-% HR: 63 accepted estimates
 %
 % Ablation metrics: independent samples per configuration
 %% =========================================================
-
-close all;
-clc;
 
 %% 1. PROJECT PATHS
 
@@ -32,18 +26,10 @@ end
 
 %% 2. LOCATE EXCEL WORKBOOK
 
-xlsx_files = dir(fullfile(project_dir, ...
-    'benchmarks', 'results_ablation_ECHO*.xlsx'));
-
-if isempty(xlsx_files)
+excel_file = fullfile(project_dir, 'benchmarks', 'M1_results_ablation_ECHO.xlsx');
+if ~isfile(excel_file)
     error('ECHO ablation workbook not found in benchmarks folder.');
 end
-
-[~, idx_latest] = max([xlsx_files.datenum]);
-
-excel_file = fullfile( ...
-    xlsx_files(idx_latest).folder, ...
-    xlsx_files(idx_latest).name);
 
 fprintf('\nWorkbook selected: %s\n', excel_file);
 
@@ -56,21 +42,21 @@ detail = readcell(excel_file, 'Sheet', detail_sheet);
 metrics = readcell(excel_file, 'Sheet', metrics_sheet);
 
 % The new workbook stores all configurations in one long-format sheet.
-% For the scatter plots, retain Original_control (one row per capture).
+% For the scatter plots, retain Base_ECHO (one row per capture).
 % The Resumen sheet contains the independent metrics for each variant.
 
 detail_variants = strtrim(string( ...
     detail(2:end, findColumnIndex(detail, 'Variante'))));
 
-original_rows = find(detail_variants == "Original_control") + 1;
+original_rows = find(detail_variants == "Base_ECHO") + 1;
 
 if isempty(original_rows)
-    error('No rows with Variante = Original_control were found in Resultados.');
+    error('No rows with Variante = Base_ECHO were found in Resultados.');
 end
 
 detail_original = [detail(1,:); detail(original_rows,:)];
 
-% Number of unique capture rows in the Original_control configuration.
+% Number of unique capture rows in the full ECHO configuration.
 n_total = size(detail_original, 1) - 1;
 
 %% 4. EXTRACT ORIGINAL RR AND HR ESTIMATES
@@ -121,21 +107,16 @@ fprintf('HR: %d/%d | MAE: %.3f | RMSE: %.3f\n', ...
 
 %% 5. EXTRACT INDEPENDENT ABLATION METRICS
 
-% Base_ablacion is omitted because the workbook reports it as a duplicate
-% of Original_control.
-
 variant_keys = [
-    "Original_control"
+    "Base_ECHO"
     "Sin_correccion_portadora"
     "Centro_IQ_estatico_Kasa"
-    "Sin_detrend_cubico"
 ];
 
 variant_labels = [
-    "Original"
+    "Full ECHO"
     "No carrier correction"
     "Static Kåsa centering"
-    "No cubic detrending"
 ];
 
 metric_variants = strtrim(string( ...

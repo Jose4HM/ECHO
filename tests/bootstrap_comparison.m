@@ -1,7 +1,7 @@
 clear; clc;
 
 %% Load comparison data
-archivo = 'comparacion_ECHO_vs_basico.xlsx';
+archivo = fullfile(fileparts(mfilename('fullpath')), 'comparation_ECHO_vs_basic.xlsx');
 T = readtable(archivo,'Sheet','Detalle');
 
 B = 20000;

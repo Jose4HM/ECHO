@@ -1,4 +1,3 @@
-
 function plot_figure2_frontend(rx, cfg, iq, Fs, front_info, output_dir)
 % FIGURE 2 - ECHO DIGITAL FRONT-END PROCESSING
 % Publication-quality visualization using actual experimental data.

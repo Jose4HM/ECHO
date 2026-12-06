@@ -2,7 +2,7 @@
 
 ECHO (Experimental Continuous-Wave Human Observation) is a modular MATLAB package for estimating respiratory rate (RR) and heart rate (HR) from complex I/Q recordings acquired with a software-defined continuous-wave radar. It combines low-intermediate-frequency (low-IF) downconversion, residual carrier-offset compensation, dynamic I/Q centering, phase processing, and confidence-based estimation.
 
-In an evaluation of 70 recordings from eight resting participants, ECHO returned RR estimates for 60 recordings (85.7%) and HR estimates for 63 (90.0%). On the common valid subsets, ECHO reduced RR mean absolute error (MAE) by 44.9% and root mean square error (RMSE) by 68.7% compared with conventional arctangent demodulation. For HR, ECHO yielded a smaller reduction in MAE and an increase in RMSE. The recordings and intermediate outputs support offline reproduction of the study.
+On 70 development recordings from eight resting participants, ECHO accepted RR in 61 recordings (87.1%) and HR in 63 (90.0%). Batch tools report the errors with and without rejection, compare ablation variants on common recordings, and compare ECHO with conventional arctangent demodulation (AD) on paired recordings.
 
 ## Requirements
 
@@ -25,13 +25,35 @@ setupProject();
 
 ### Reprocess an existing recording
 
-Download the MAT files from the [ECHO dataset on OSF](https://osf.io/sdm5b/files/osfstorage) and place them directly in `data/`. The dataset comprises 70 participant recordings and three empty-scene recordings, approximately 16.4 GB in total. Keep the original filenames so the analysis can match recordings to reference measurements.
+For a quick offline test, download just [S1_1.mat](https://osf.io/download/6afcfe8718d89d01a041da6a/) (about 239 MB) and place it in `data/`. For the full study, download the participant recordings from the [OSF deposit](https://osf.io/sdm5b/files/osfstorage), DOI [10.17605/OSF.IO/SDM5B](https://doi.org/10.17605/OSF.IO/SDM5B). Keep the original filenames so the analysis can match recordings to references. The three empty-scene files are separate from the 70 participant recordings.
 
 ```matlab
 [rr, hr, info, front_info] = replotear(fullfile('data', 'S1_1.mat'), false);
 ```
 
 The recording must contain complex I/Q samples in `rx_continuous` or `rx` and the acquisition settings in `cfg`. The function returns RR in breaths/min, HR in beats/min, and diagnostic structures from both processing stages. A rejected estimate is represented by `NaN`.
+
+With the default settings, the example gives approximately 16.57 breaths/min and 69.95 bpm. Its reference values are 16 breaths/min and 65 bpm.
+
+### Check the software with synthetic data
+
+```matlab
+[iq, cfg, truth] = generate_synthetic_iq('RR', 16, 'HR', 72, ...
+    'SNR_dB', 20, 'FreqOffset', 0.05, 'CenterDrift', 0.3-0.1i, 'Seed', 7);
+rng(1);
+results = validate_with_synthetic(2);
+```
+
+The validator generates its own signals, uses the same rate pairs for all seven conditions and reports coverage and MAE for accepted estimates. Its default is 20 captures per condition. The test enters the estimator at baseband. To test acquisition-format input and the frontend, generate a low-IF MAT file and replay it:
+
+```matlab
+file = fullfile(tempdir, 'echo_synthetic_lowif.mat');
+generate_synthetic_iq('Mode', 'lowif', 'Duration', 45, ...
+    'RR', 16, 'HR', 72, 'Seed', 7, 'OutFile', file);
+[rr, hr, info, front_info] = replotear(file, false);
+```
+
+Use the same file and default filter settings in `echo_gui` to check the GUI's replay path against the command-line outputs. The GUI also exposes **Synthetic signals** for generation and validation and **Ablation** for the batch workflow.
 
 ### Launch the GUI or acquire new data
 
@@ -59,8 +81,7 @@ Set `cfg.serial` in [cw.m](src/cw.m) to your device's serial number. In MATLAB, 
 | --- | --- |
 | [cw.m](src/cw.m) | Configures the SDR, transmits a low-IF tone, and returns complex I/Q samples and acquisition diagnostics, including overruns, incomplete blocks, and saturation. |
 | [frontend_dsp.m](src/frontend_dsp.m) | Estimates the received low-IF tone, mixes to complex baseband, and decimates through three FIR stages. Returns the baseband samples, output sampling rate, and low-IF diagnostics. |
-| [processing_vital_signs.m](src/processing_vital_signs.m) | Compensates residual offset, tracks the I/Q circle center, extracts and detrends phase, and estimates RR and HR with confidence checks. Takes baseband I/Q, its sampling rate, and two filters designed at that rate. |
-| [processing_vital_signs_ablation.m](src/processing_vital_signs_ablation.m) | Evaluates individual processing stages through `use_carrier_correction`, `use_dynamic_center`, and `use_cubic_detrend`. All three are enabled by default. Disabling dynamic centering uses a single global Kasa circle fit. |
+| [processing_vital_signs.m](src/processing_vital_signs.m) | Compensates residual offset, centers I/Q, extracts and filters phase, and estimates RR and HR with confidence checks. The optional flags `use_carrier_correction` and `use_dynamic_center` are enabled by default. Disabling dynamic centering uses a single global Kasa circle fit. |
 | [main.m](src/main.m) | Runs live acquisition and the full pipeline, then opens a diagnostic figure. |
 | [echo_gui.m](src/echo_gui.m) | Opens the graphical interface for working with captures, estimates, and diagnostics. |
 | [replotear.m](src/replotear.m) | Reprocesses a saved MAT recording with the current pipeline. |
@@ -88,52 +109,70 @@ The `Samples` sheet in [ECHO_samples.xlsx](benchmarks/ECHO_samples.xlsx) uses it
 | B | Reference RR in breaths/min |
 | C | Reference HR in beats/min |
 
-Use one reference row per recording. The metrics script matches IDs across workbooks and checks that each variant has the same set of recordings.
+Use one reference row per recording. The metrics function matches IDs across workbooks and identifies the recordings accepted by the configurations being compared.
 
 ### Ablation study
 
-After running `setupProject()` from the repository root, run the evaluator followed by the metrics script.
+Run the complete study from the repository root:
+
+```matlab
+setupProject();
+outputs = reproduce_ablation_ECHO();
+```
+
+Use `reproduce_ablation_ECHO(false)` to generate the three workbooks without plotting. The workflow checks the IDs in `data/S<participant>_<sample>.mat` against the `Samples` sheet before processing. It reports duplicate IDs, recordings missing a reference, and references missing a recording. The number of matched recordings determines the expected output sizes.
+
+To run the modules separately, use:
 
 ```matlab
 run(fullfile('benchmarks', 'm1_evaluate_ablation_ECHO.m'));
-run(fullfile('benchmarks', 'm2_ablation_metrics_ECHO.m'));
+m2_ablation_metrics_ECHO();
+m3_rejection_analysis_ECHO();
 ```
 
-1. **Evaluation.** The first script selects study recordings for participants 1–8 and sample indices 1–10. It generates `benchmarks/results_ablation_ECHO.xlsx` (sheets `Resultados` and `Resumen`) and the checkpoint `evaluate_ablation_echo_progress.mat`.
-2. **Metrics.** The second script matches estimates to reference measurements by recording ID. It reports coverage, MAE, and RMSE per variant and also compares variants over the common valid subsets, separately for RR and HR. It exports the per-capture results to `benchmarks/ECHO_ablation_detailed_captures.xlsx` (sheet `Detalle`).
+1. **Evaluation.** M1 processes the recordings in `data` and writes `benchmarks/M1_results_ablation_ECHO.xlsx` with the `Resultados` and `Resumen` sheets.
+2. **Metrics.** M2 matches estimates to reference measurements by recording ID. It reports per-variant and common-subset errors for RR and HR in `benchmarks/M2_ECHO_ablation_detailed_captures.xlsx`.
+3. **Rejection.** M3 reads the same M1 workbook and generates `benchmarks/M3_rejection_analysis_ECHO.xlsx` and figures.
 
 | Variant in `Resultados` | Pipeline configuration |
 | --- | --- |
-| `Original_control` | Original ECHO processing function. |
-| `Base_ablacion` | Ablation function with all three stages enabled. |
+| `Base_ECHO` | Full ECHO configuration with both options enabled. |
 | `Sin_correccion_portadora` | Residual carrier-offset correction disabled. |
 | `Centro_IQ_estatico_Kasa` | Dynamic I/Q centering replaced by a single global Kasa circle fit. |
-| `Sin_detrend_cubico` | Cubic detrending disabled. |
 
 ### Conventional comparison and bootstrap
 
 ```matlab
 run(fullfile('tests', 'compare_traditional.m'));
+run(fullfile('tests', 'bootstrap_comparison.m'));
 ```
 
 This compares ECHO with conventional arctangent demodulation using the same recordings and front end. It writes `tests/comparation_ECHO_vs_basic.xlsx` and `tests/comparation_ECHO_vs_basic.mat`. The bootstrap script uses the `Detalle` sheet to calculate participant-clustered 95% confidence intervals for the difference in MAE (ECHO minus baseline).
 
 To find an example of a rejected heart-rate estimate, run `run(fullfile('tests', 'search_rejected_capture.m'))` from the repository root after setup. It reports the first capture with a valid RR and a finite HR candidate that the pipeline rejects for low confidence.
 
-### Filename checks before reproducing the figures and bootstrap
+### Regenerating figures
 
-Some scripts still use earlier names. Align these references with the current filenames before running the affected workflow.
+The paper figure numbers are separate from the identifiers in the GUI. Use the dashboard screenshot for the interface, and reprocess `S8_6.mat` to export the I/Q correction and vital-sign diagnostics. The GUI can also export the frontend, an accepted-versus-rejected case, and the three-configuration benchmark as supporting material.
 
-| Script | Reference to align |
+| Paper result | Source |
 | --- | --- |
-| [plot_figura6.m](src/figures/plot_figura6.m) | Change the workbook pattern from `resultados_ablacion_ECHO*.xlsx` to `results_ablation_ECHO.xlsx`. The script reads `Resultados` and `Resumen`. |
-| [bootstrap_comparison.m](tests/bootstrap_comparison.m) | Set the input workbook to `comparation_ECHO_vs_basic.xlsx`. |
-| [replotear.m](src/replotear.m) | For optional plotting, align the calls to `plot_diagnostic_radar` and `plot_figure2_frontend` and check that the function declarations match their filenames. The offline example above runs with plotting disabled. |
+| ECHO–AD comparison | `Resumen_total` and `Subconjunto_comun` in `tests/comparation_ECHO_vs_basic.xlsx` |
+| Rejection table and MAE–coverage curves | `Metricas`, `Candidatos_rechazados` and `MAE_cobertura` in the M3 workbook; M3 also exports the ready-to-review plots to `benchmarks/figures/` |
+| Common-subset ablation table | `Comparacion_comun` in the M2 workbook, filtered to `Todas_las_variantes` |
+
+For the M3 curves, rank by one indicator at a time, with coverage computed relative to all recordings with a reference for that rate. The full-pipeline acceptance point is available in `Metricas`. The workflow keeps finite rejected candidates in the rejection workbook; a missing candidate is a separate outcome.
+
+### Computational cost
+
+Use `benchmark_echo` to time the frontend and estimator over repeated runs of selected captures and compare the logical sizes of the input and output I/Q arrays. For the timings reported in the manuscript, the 70 captures were each measured once after a warm-up capture. MAT loading, frontend, filter construction and physiological estimation were timed separately. Resident memory was measured as the lifetime peak of the MATLAB process. Run the timing benchmark on an idle machine and record the MATLAB version, hardware and protocol when comparing results.
 
 ## License
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
 ECHO is free software released under the [GNU General Public License v3.0](LICENSE). You can redistribute it and modify it under the terms of that license; any distributed derivative work must also be released under GPL v3 with its source code.
+
+The recordings are distributed separately under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), as stated in the [dataset README](https://osf.io/sdm5b/files/osfstorage/6afd278b1216e087147e8c9d).
 
 ## How to cite
 

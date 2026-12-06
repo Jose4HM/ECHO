@@ -46,29 +46,27 @@ Once you have downloaded the repository, installed driver, binded matlab (for SD
 ECHO/
 ├── benchmarks/
 │   ├── ECHO_samples.xlsx
-│   ├── evaluate_ablation_echo_progress.mat
 │   ├── m1_evaluate_ablation_ECHO.m
 │   ├── m2_ablation_metrics_ECHO.m
-│   ├── results_ablation_ECHO.xlsx
-│   └── ECHO_ablation_detailed_captures.xlsx
+│   ├── M1_results_ablation_ECHO.xlsx
+│   └── M2_ECHO_ablation_detailed_captures.xlsx
 ├── data/
 │   └── Here you have to put mat files.
 ├── src/
 │   ├── figures/
 │   │     ├── figures/
 │   │     │       └── Here you find .fig, .pdf and .png of every figure
-│   │     ├── plot_diagnostico_radar.m
+│   │     ├── plot_diagnostic_radar.m
 │   │     ├── plot_figure2_frontend.m
 │   │     ├── plot_figure3_iq_correction.m
 │   │     ├── plot_figure4_vital_signs.m
 │   │     ├── plot_figure5_validation.m
-│   │     └── plot_figure6.m
+│   │     └── plot_figura6.m
 │   ├── cw.m
-│   ├── echo_gui
+│   ├── echo_gui.m
 │   ├── frontend_dsp.m
 │   ├── main.m
 │   ├── processing_vital_signs.m
-│   ├── processing_vital_sign_ablation.m
 │   └── replotear.m
 ├── tests/
 │   └── bootstrap_comparison.m
@@ -95,11 +93,11 @@ ID numbes is according your number subject and subject's measurement. For exampl
 
 ### m1_evaluate_ablation_ECHO.m
 
-Run this script for evaluate ablation. This compares ECHO traditional and ECHO stage-per-stage. This script needs ECHO_samples.xlsx, processing_vital_sign_ablation.m and processing_vital_sign.m. The output are results_ablation_ECHO.xlsx and evaluate_ablation_echo_progress.mat
+M1 evaluates the full ECHO configuration and both ablations using `processing_vital_signs.m`. It writes both result sheets to `M1_results_ablation_ECHO.xlsx`.
 
 ### m2_ablation_metrics_ECHO.m
 
-This required ECHO_samples.xlsx and results_ablation_ECHO.xlsx. This calculated metrics per stage (orignal pipeline, without carrier correction, correction circle kaasa and no cubic detrend). It generates ECHO_ablation_detailed_captures.xlsx
+M2 reads `ECHO_samples.xlsx` and `M1_results_ablation_ECHO.xlsx`. It reports per-configuration and common-subset errors in `M2_ECHO_ablation_detailed_captures.xlsx`.
 
 ### data (folder)
 
@@ -194,7 +192,7 @@ cfg.debug_plots = false;
 
 ### processing_vital_signs.m
 
-processing_vital_signs estimates respiratory rate (rpm_est) and heart rate (bpm_est) from a complex baseband I/Q signal. It applies residual carrier-offset compensation, dynamic I/Q centering, phase extraction, cubic detrending, filtering, spectral peak selection, and confidence-based rejection. It also returns an info structure with intermediate signals, quality metrics, and diagnostic data.
+processing_vital_signs estimates respiratory rate (rpm_est) and heart rate (bpm_est) from a complex baseband I/Q signal. It applies residual carrier-offset compensation, dynamic I/Q centering, phase extraction, filtering, spectral peak selection, and confidence-based rejection. It also returns an info structure with intermediate signals, quality metrics, and diagnostic data.
 
 #### Inputs
 
@@ -214,7 +212,7 @@ processing_vital_signs estimates respiratory rate (rpm_est) and heart rate (bpm_
 - Validates the input signal and filter sampling rate.
 - Compensates residual Tx-Rx carrier-frequency offset.
 - Estimates and tracks the I/Q circle center.
-- Extracts phase and removes cubic trend.
+- Extracts and high-pass filters phase.
 - Filters the signal for respiration and heart-rate analysis.
 - Estimates RR using robust spectral peak selection and window consistency.
 - Estimates HR using spectral analysis, autocorrelation, and harmonic-aware fusion.
@@ -232,9 +230,7 @@ This is a function used by main.m
 
 Executes the main ECHO processing pipeline, from raw I/Q data acquisition to physiological parameter estimation and visualization.
 
-### processing_vital_signs_ablation
-
-Estimates respiratory rate (rpm_est) and heart rate (bpm_est) from a complex I/Q signal. It applies residual carrier-offset correction, dynamic I/Q centering, phase extraction, detrending, filtering, and robust spectral selection. It also returns an info structure with internal diagnostics, confidence metrics, and intermediate signals.
+### Ablation options in processing_vital_signs
 
 #### Inputs
 
@@ -245,9 +241,8 @@ Estimates respiratory rate (rpm_est) and heart rate (bpm_est) from a complex I/Q
 - `opts` (optional): structure with logical ablation flags.
   - `opts.use_carrier_correction`
   - `opts.use_dynamic_center`
-  - `opts.use_cubic_detrend`
 
-If opts is omitted, all three options are enabled by default.
+If opts is omitted, both options are enabled by default.
 
 #### Outputs
 
@@ -270,8 +265,7 @@ dLP_rr = designfilt('lowpassiir', ...
 opts = struct();
 opts.use_carrier_correction = true;
 opts.use_dynamic_center = true;
-opts.use_cubic_detrend = true;
-[rpm_est, bpm_est, info] = processing_vital_signs_ablation( ...
+[rpm_est, bpm_est, info] = processing_vital_signs( ...
     buffer_IQ, Fs, dHP, dLP_rr, opts);
 ```
 
@@ -379,7 +373,7 @@ bootstrap_comparison estimates the difference in mean absolute error (MAE) betwe
 
 #### What It Does
 
-- Loads the comparison results from comparacion_ECHO_vs_basico.xlsx.
+- Loads the comparison results from `comparation_ECHO_vs_basic.xlsx`.
 - Uses the Detalle sheet as input.
 - Performs cluster bootstrap resampling at the participant level.
 - Computes the MAE difference:

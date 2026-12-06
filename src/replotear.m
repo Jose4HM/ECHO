@@ -2,7 +2,7 @@ function [rpm, bpm, info, front_info] = replotear(archivo, mostrar_figura, gener
 %REPLOT Reprocess a .mat capture using the current pipeline.
 %
 % Usage:
-%   [rpm,bpm,info] = replot('capture.mat');
+%   [rpm,bpm,info] = replotear('capture.mat');
 %
 % The .mat file must contain:
 %   rx_continuous (or rx)
@@ -17,7 +17,7 @@ if nargin < 3 || isempty(generar_figuras_paper)
 end
 
 if nargin < 4 || isempty(directorio_figuras)
-    directorio_figuras = fullfile(pwd, 'tests', 'paper_figures');
+    directorio_figuras = fullfile(pwd, 'figures', 'paper_figures');
 end
 
 analysis_dir = fileparts(mfilename('fullpath'));
@@ -29,6 +29,7 @@ mat_dir = fullfile(project_dir, 'data');
 % Add project folders to MATLAB path
 addpath(project_dir);
 addpath(analysis_dir);
+addpath(fullfile(analysis_dir, 'figures'));
 
 % Refresh MATLAB function cache
 rehash;
@@ -157,7 +158,7 @@ if generar_figuras_paper
         mkdir(directorio_figuras);
     end
 
-    plot_figur32_frontend( ...
+    plot_figure2_frontend( ...
         rx, cfg, iq, Fs, front_info, directorio_figuras);
 
 end

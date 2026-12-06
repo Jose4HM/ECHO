@@ -1,6 +1,6 @@
 function plot_diagnostic_radar(rx_raw, cfg, iq_bb, Fs_bb, rpm, bpm, info)
 %PLOT_DIAGNOSTICO_RADAR Panel de 9 graficas de diagnostico de la cadena.
-
+% Esta función es usada en replotear.m
 Fs_raw = cfg.fs;
 rx_raw = rx_raw(:);
 iq_bb  = iq_bb(:);

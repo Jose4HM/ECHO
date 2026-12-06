@@ -1,202 +1,145 @@
-%% ECHO - Recalculo auditable de metricas y estudio de ablacion
-% Requiere junto a este script:
-%  1) results_ablation_ECHO.xlsx (hoja Resultados)
-%  2) ECHO_samples.xlsx (hoja Samples) (Mismo de
-%  m1_evaluar_ablacion_ECHO.m)
-%
-% NO procesa los archivos MAT ni cambia los algoritmos. Recalcula las
-% metricas a partir de las salidas detalladas YA obtenidas en cada variante.
-% No excluye valores finitos por tener errores altos.
-% Calcula por separado HR y RR y sus subconjuntos comunes de aceptacion.
-% Compatible con MATLAB reciente (readtable, writetable, unique, ismember).
+function out = m2_ablation_metrics_ECHO(resultsFile, samplesFile, outputFile)
+%M2_ABLATION_METRICS_ECHO Compara las variantes de ECHO en capturas comunes.
+%   Ejecutar desde la carpeta benchmarks o indicar las rutas de entrada.
+%   out = m2_ablation_metrics_ECHO(resultsFile, samplesFile, outputFile)
+%   Cubre RR y HR por separado. La referencia y el universo de capturas
+%   provienen de Samples. Delta = variante - base, en las unidades de la señal.
+%   La hoja Detalle permite reproducir cada subconjunto y sus errores.
 
-clear; clc;
-
-carpeta_script = fileparts(mfilename('fullpath'));
-archivo_ablacion = fullfile(carpeta_script, 'results_ablation_ECHO.xlsx');
-archivo_ref = fullfile(carpeta_script, 'ECHO_samples.xlsx');
-
-assert(isfile(archivo_ablacion), 'No existe %s', archivo_ablacion);
-assert(isfile(archivo_ref), 'No existe %s', archivo_ref);
-
-A = readtable(archivo_ablacion, 'Sheet', 'Resultados', ...
-    'TextType', 'string', 'VariableNamingRule', 'preserve');
-C = readcell(archivo_ref, 'Sheet', 'Samples');
-
-requeridasA = {'Archivo','Variante','HR_bpm','RR_rpm'};
-assert(all(ismember(requeridasA, A.Properties.VariableNames)), ...
-    'Faltan columnas en la hoja Resultados del archivo de ablacion.');
-assert(size(C,2) >= 3, ...
-    'La hoja Samples debe tener: identificador, RR real y HR real.');
-
-A.Archivo = string(A.Archivo);
-A.Variante = string(A.Variante);
-
-% ECHO_samples.xlsx usa identificadores como 1_1. Convertirlos al formato
-% S1_1.mat empleado por el archivo de ablacion. No se limita la cantidad
-% de sujetos, muestras o capturas.
-ids = strings(0,1);
-RRref = zeros(0,1);
-HRref = zeros(0,1);
-for i = 2:size(C,1)
-    if isempty(C{i,1}), continue; end
-    id_muestra = strtrim(char(string(C{i,1})));
-    tok = regexp(id_muestra, '^S?(\d+)_(\d+)(?:\.mat)?$', ...
-        'tokens', 'once', 'ignorecase');
-    if isempty(tok), continue; end
-
-    rr = str2double(string(C{i,2}));
-    hr = str2double(string(C{i,3}));
-    ids(end+1,1) = "S" + string(tok{1}) + "_" + ...
-        string(tok{2}) + ".mat";
-    RRref(end+1,1) = rr;
-    HRref(end+1,1) = hr;
+if nargin < 1 || isempty(resultsFile)
+    resultsFile = fullfile(fileparts(mfilename('fullpath')), 'M1_results_ablation_ECHO.xlsx');
+end
+folder = fileparts(resultsFile);
+if nargin < 2 || isempty(samplesFile)
+    samplesFile = fullfile(folder, 'ECHO_samples.xlsx');
+end
+if nargin < 3 || isempty(outputFile)
+    outputFile = fullfile(folder, 'M2_ECHO_ablation_detailed_captures.xlsx');
 end
 
-assert(~isempty(ids), ...
-    'No se encontraron identificadores validos en la hoja Samples.');
-assert(numel(unique(ids))==numel(ids), ...
-    'La hoja Samples contiene identificadores duplicados.');
-assert(all(isfinite(HRref)) && all(isfinite(RRref)), ...
-    'Todas las referencias HR y RR de ECHO_samples.xlsx deben ser numericas.');
+A = readtable(resultsFile, 'Sheet', 'Resultados', 'TextType', 'string');
+S = readtable(samplesFile, 'Sheet', 'Samples', 'TextType', 'string', ...
+    'VariableNamingRule', 'preserve');
+assert(all(ismember({'Archivo','Variante','RR_rpm','HR_bpm'}, ...
+    A.Properties.VariableNames)), 'M2:MissingColumns', ...
+    'Resultados debe incluir Archivo, Variante, RR_rpm y HR_bpm.');
+assert(all(ismember({'ID','REAL RR','REAL HR'},S.Properties.VariableNames)), ...
+    'M2:MissingReferences', 'Samples debe incluir ID, REAL RR y REAL HR.');
 
-% Orden fijo de capturas y variantes (incluye control del procesamiento
-% original y copia de ablacion completa para comprobar equivalencia).
-variantes = unique(A.Variante, 'stable');
-nC = numel(ids);
-nV = numel(variantes);
+ids = captureIds(S.ID);
+files = captureIds(A.Archivo);
+assert(~isempty(ids) && numel(unique(ids)) == numel(ids), ...
+    'M2:DuplicateReferences', 'Samples debe contener IDs únicos.');
+[known, captureRow] = ismember(files, ids);
+assert(all(known), 'M2:UnknownCapture', 'Captura de M1 ausente en Samples: %s', ...
+    strjoin(unique(files(~known)), ', '));
 
-HR = nan(nC,nV);
-RR = nan(nC,nV);
-for v=1:nV
-    filas = find(A.Variante==variantes(v));
-    assert(numel(filas)==nC, ...
-        'Variante %s: se esperaban %d filas, encontradas %d.', ...
-        variantes(v), nC, numel(filas));
-    archivosV = A.Archivo(filas);
-    assert(numel(unique(archivosV))==nC, ...
-        'La variante %s contiene capturas duplicadas.', variantes(v));
-    [encontrado, posicion] = ismember(ids, archivosV);
-    assert(all(encontrado), ...
-        'Los identificadores de ECHO_samples no coinciden con la variante %s.', ...
-        variantes(v));
-    HR(:,v) = a_num(A.HR_bpm(filas(posicion)));
-    RR(:,v) = a_num(A.RR_rpm(filas(posicion)));
+var = strtrim(string(A.Variante));
+assert(all(~ismissing(var) & strlength(var) > 0), ...
+    'M2:MissingVariant', 'Hay filas sin variante en M1.');
+variants = unique(var, 'stable');
+baselines = ["Base_ECHO", "Base_ablacion", "Original_control"];
+base = find(ismember(baselines, variants),1);
+assert(~isempty(base) && numel(variants) > 1, 'M2:MissingComparison', ...
+    'Se requiere la variante base y al menos una variante de ablación.');
+baseName = baselines(base);
+variants = [baseName; variants(variants ~= baseName)];
+n = numel(ids);
+nv = numel(variants);
+rowIndex = zeros(n,nv);
+for v = 1:nv
+    rows = find(var == variants(v));
+    loc = captureRow(rows);
+    assert(numel(unique(loc)) == numel(loc), 'M2:DuplicateResults', ...
+        'Filas duplicadas para la misma captura en %s.', variants(v));
+    rowIndex(loc,v) = rows;
 end
+present = rowIndex > 0;
 
-idxOriginal = find(variantes=="Original_control",1);
-assert(~isempty(idxOriginal), 'Falta Original_control en el archivo de ablacion.');
-
-% Valores del pipeline original redondeados solo para facilitar la lectura
-% y la comparacion con tablas publicadas. Las metricas usan precision plena.
-HRoriginalRedondeado = round(HR(:,idxOriginal),1);
-RRoriginalRedondeado = round(RR(:,idxOriginal),1);
-
-% -------------------------------------------------------------------------
-% 2) Metricas de cada variante sobre su subconjunto propio de salidas finitas
-% -------------------------------------------------------------------------
-Capturas = repmat(nC,nV,1);
-Variante = variantes;
-HR_aceptadas = zeros(nV,1);
-HR_pares = zeros(nV,1);
-HR_cobertura_pct = zeros(nV,1);
-HR_MAE = nan(nV,1); HR_RMSE = nan(nV,1);
-RR_aceptadas = zeros(nV,1);
-RR_pares = zeros(nV,1);
-RR_cobertura_pct = zeros(nV,1);
-RR_MAE = nan(nV,1); RR_RMSE = nan(nV,1);
-
-for v=1:nV
-    [HR_aceptadas(v),HR_pares(v),HR_cobertura_pct(v), ...
-        HR_MAE(v),HR_RMSE(v)] = evaluar(HR(:,v),HRref);
-    [RR_aceptadas(v),RR_pares(v),RR_cobertura_pct(v), ...
-        RR_MAE(v),RR_RMSE(v)] = evaluar(RR(:,v),RRref);
-end
-
-Resumen = table(Variante,Capturas,HR_aceptadas,HR_pares, ...
-    HR_cobertura_pct,HR_MAE,HR_RMSE,RR_aceptadas,RR_pares, ...
-    RR_cobertura_pct,RR_MAE,RR_RMSE);
-
-% -------------------------------------------------------------------------
-% 3) Subconjunto COMUN: interseccion de aceptadas en TODAS las variantes.
-%    Se determina independientemente para HR y RR.
-% -------------------------------------------------------------------------
-comunHR = all(isfinite(HR),2) & isfinite(HRref);
-comunRR = all(isfinite(RR),2) & isfinite(RRref);
-nComunHR = nnz(comunHR);
-nComunRR = nnz(comunRR);
-assert(nComunHR>0 && nComunRR>0, ...
-    'No existen capturas comunes finitas en HR o RR.');
-
-HR_MAE_comun = nan(nV,1); HR_RMSE_comun = nan(nV,1);
-RR_MAE_comun = nan(nV,1); RR_RMSE_comun = nan(nV,1);
-for v=1:nV
-    e = HR(comunHR,v)-HRref(comunHR);
-    HR_MAE_comun(v)=mean(abs(e));
-    HR_RMSE_comun(v)=sqrt(mean(e.^2));
-    e = RR(comunRR,v)-RRref(comunRR);
-    RR_MAE_comun(v)=mean(abs(e));
-    RR_RMSE_comun(v)=sqrt(mean(e.^2));
-end
-
-Comun = table(Variante, repmat(nComunHR,nV,1), ...
-    HR_MAE_comun,HR_RMSE_comun, repmat(nComunRR,nV,1), ...
-    RR_MAE_comun,RR_RMSE_comun, ...
-    'VariableNames', {'Variante','HR_n_comun','HR_MAE_comun', ...
-    'HR_RMSE_comun','RR_n_comun','RR_MAE_comun','RR_RMSE_comun'});
-
-% -------------------------------------------------------------------------
-% 4) Exportar datos auditables y figuras HR/RR del original (sin NaN)
-% -------------------------------------------------------------------------
-Detalle = table(ids,HRref,RRref, ...
-    HRoriginalRedondeado,RRoriginalRedondeado, ...
-    comunHR,comunRR, ...
-    'VariableNames', {'Archivo','HR_referencia','RR_referencia', ...
-    'HR_original_redondeado','RR_original_redondeado', ...
-    'Pertenece_comun_HR','Pertenece_comun_RR'});
-for v=1:nV
-    sufijo = matlab.lang.makeValidName(char(variantes(v)));
-    Detalle.(['HR_' sufijo]) = HR(:,v);
-    Detalle.(['RR_' sufijo]) = RR(:,v);
-end
-
-% writetable(Resumen,fullfile(carpeta_script, ...
-%     'ECHO_ablacion_metricas_corregidas.csv'));
-% writetable(Comun,fullfile(carpeta_script, ...
-%     'ECHO_ablacion_comparacion_comun.csv'));
-writetable(Detalle,fullfile(carpeta_script, ...
-    'ECHO_ablation_detailed_captures.xlsx'), ...
-    'Sheet','Detalle');
-
-fprintf('\n=========== CADA VARIANTE: TODAS LAS ACEPTADAS ===========\n');
-disp(Resumen);
-fprintf('\n=========== MISMO SUBCONJUNTO PARA TODAS ===========\n');
-fprintf('Capturas comunes: HR=%d de %d; RR=%d de %d\n', ...
-    nComunHR,nC,nComunRR,nC);
-disp(Comun);
-fprintf('\nArchivos generados:\n');
-% fprintf(' ECHO_ablacion_metricas_corregidas.csv\n');
-% fprintf(' ECHO_ablacion_comparacion_comun.csv\n');
-fprintf(' ECHO_ablation_detailed_captures.xlsx (hoja Detalle)\n');
-
-%% Funciones auxiliares
-function x=a_num(v)
-    if isnumeric(v)
-        x=double(v);
-    else
-        x=str2double(string(v));
+summary = cell(0,8);
+comparisons = cell(0,18);
+detail = cell(2,1);
+signals = ["RR","HR"];
+estimateNames = ["RR_rpm","HR_bpm"];
+for s = 1:2
+    signal = signals(s);
+    ref = asNumber(S.("REAL " + signal));
+    refOK = isfinite(ref);
+    refName = signal + "_real";
+    if ismember(refName, string(A.Properties.VariableNames))
+        embedded = asNumber(A.(refName));
+        expected = ref(captureRow);
+        check = isfinite(embedded) & isfinite(expected);
+        assert(all(abs(embedded(check)-expected(check)) <= 1e-8), ...
+            'M2:ReferenceMismatch', 'Las referencias de %s difieren entre M1 y Samples.', signal);
     end
-    x=x(:);
-end
-function [aceptadas,pares,cobertura,mae,rmse]=evaluar(est,ref)
-    aceptadas=nnz(isfinite(est));
-    validos=isfinite(est)&isfinite(ref);
-    pares=nnz(validos);
-    cobertura=100*aceptadas/numel(est);
-    mae=NaN;rmse=NaN;
-    if pares>0
-        err=est(validos)-ref(validos);
-        mae=mean(abs(err));
-        rmse=sqrt(mean(err.^2));
+
+    values = asNumber(A.(estimateNames(s)));
+    estimate = nan(n,nv);
+    estimate(present) = values(rowIndex(present));
+    accepted = isfinite(estimate);
+    stateName = "Estado_" + signal;
+    state = strings(n,nv);
+    state(~present) = "SIN_FILA_M1";
+    if ismember(stateName, string(A.Properties.VariableNames))
+        state(present) = string(A.(stateName)(rowIndex(present)));
+        accepted = accepted & ismember(upper(strtrim(state)), ...
+            ["ACEPTADA","ACEPTADO"]);
     end
+    evaluable = accepted & refOK;
+    commonAll = all(evaluable,2);
+    err = estimate-ref;
+    nRef = nnz(refOK);
+    coverage = 100*sum(evaluable,1)/nRef;
+    for v = 1:nv
+        m = errorMetrics(err(evaluable(:,v),v));
+        summary(end+1,:) = [{signal, variants(v), nRef, nnz(refOK & present(:,v)), ...
+            nnz(evaluable(:,v)), coverage(v)}, num2cell(m(1:2))]; %#ok<AGROW>
+        if v == 1, continue; end
+        pair = evaluable(:,1) & evaluable(:,v);
+        for scope = ["Base_y_variante", "Todas_las_variantes"]
+            mask = pair;
+            if scope == "Todas_las_variantes", mask = commonAll; end
+            b = errorMetrics(err(mask,1));
+            a = errorMetrics(err(mask,v));
+            comparisons(end+1,:) = [{signal, baseName, variants(v), scope, ...
+                nRef, nnz(mask), coverage(1), coverage(v), coverage(v)-coverage(1)}, ...
+                num2cell([b,a,a(1:2)-b(1:2),a(3)-b(3)])]; %#ok<AGROW>
+        end
+    end
+    comparable = evaluable(:,1) & evaluable;
+    detail{s} = table(repelem(signal,n*nv,1), repmat(ids,nv,1), ...
+        repelem(variants,n,1), repmat(ref,nv,1), estimate(:), state(:), ...
+        present(:), evaluable(:), comparable(:), repmat(commonAll,nv,1), ...
+        'VariableNames', {'Senal','Captura_ID','Variante','Referencia','Estimacion', ...
+        'Estado_M1','Presente_en_M1','Aceptada_con_ref','Comun_con_base','Comun_todas'});
+end
+
+out.resumen = cell2table(summary, 'VariableNames', {'Senal','Variante','N_referencia', ...
+    'N_filas_M1_con_ref','N_aceptadas_con_ref','Cobertura_pct','MAE','RMSE'});
+out.comparacion = cell2table(comparisons, 'VariableNames', {'Senal','Base','Variante', ...
+    'Subconjunto','N_referencia','N_comun','Cobertura_base_pct','Cobertura_variante_pct', ...
+    'Delta_cobertura_pp','MAE_base','RMSE_base','Sesgo_base','MAE_variante', ...
+    'RMSE_variante','Sesgo_variante','Delta_MAE','Delta_RMSE','Delta_sesgo'});
+out.detalle = vertcat(detail{:});
+out.workbook = outputFile;
+writetable(out.comparacion, outputFile, 'Sheet','Comparacion_comun','WriteMode','overwritesheet');
+writetable(out.resumen, outputFile, 'Sheet','Resumen','WriteMode','overwritesheet');
+writetable(out.detalle, outputFile, 'Sheet','Detalle','WriteMode','overwritesheet');
+end
+
+function ids = captureIds(values)
+ids = lower(strtrim(string(values)));
+valid = ~ismissing(ids) & matches(ids, regexpPattern('^s?\d+_\d+(\.mat)?$'));
+assert(all(valid), 'M2:InvalidCapture', 'Se esperaba un ID del tipo 1_1 o S1_1.mat.');
+ids = regexprep(ids, '^s|\.mat$', '');
+end
+
+function x = asNumber(raw)
+if isnumeric(raw), x = double(raw);
+else, x = str2double(string(raw)); end
+end
+
+function m = errorMetrics(err)
+m = [mean(abs(err)), sqrt(mean(err.^2)), mean(err)];
 end

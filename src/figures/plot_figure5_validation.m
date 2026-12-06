@@ -4,7 +4,9 @@ function plot_figure5_validation( ...
 % FIGURE 5 - CONFIDENCE-BASED VALIDATION AND REJECTION
 % ---------------------------------------------------------
 if nargin < 7 || isempty(output_dir)
-    output_dir = fullfile(pwd,'paper_figures');
+    output_dir = fullfile(fileparts(mfilename('fullpath')), 'paper_figures');
+else
+    output_dir = fullfile(fileparts(mfilename('fullpath')), output_dir);
 end
 
 if ~exist(output_dir,'dir')

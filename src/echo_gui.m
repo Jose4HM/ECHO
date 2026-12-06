@@ -10,6 +10,8 @@ function varargout = echo_gui()
 %   - "New Acquisition": reproduces the flow of main.m
 %         cw()  ->  frontend_dsp()  ->  processing_vital_signs()
 %   - "reanalizar .mat": calls replotear(file, false, ...).
+%   - "Synthetic signals": calls generate_synthetic_iq and validate_with_synthetic.
+%   - "Ablation": calls reproduce_ablation_ECHO (M1, M2 and M3).
 %   - "Analysis Figures" tab: calls the functions in src/figures
 %     (plot_diagnostic_radar, plot_figura2..6) using the loaded analysis. 
 %     Before run FIgure 5, you must run ablation study
@@ -25,6 +27,8 @@ projectDir = fileparts(scriptDir);
 addpath(scriptDir);
 figDir = fullfile(scriptDir, 'figures');
 if isfolder(figDir), addpath(figDir); end
+syntheticDir = fullfile(scriptDir, 'synthetic_signal');
+if isfolder(syntheticDir), addpath(syntheticDir); end
 
 % Default values (the same ones used by main.m and replotear.m)
 DEF.fc_hp  = 0.04;
@@ -47,10 +51,12 @@ gMain.Padding = [0 0 8 4];
 gMain.ColumnSpacing = 6;
 
 % ---------------- Icons for lateral panel: makes easier identify them-------------------------
-secIcons  = {'⏺', '📂', '⚙', '📋'};
-secTitles = {'Acquisition,' 'Reanalysis,' 'Physiological Filters,' 'Diagnosis'};
+secIcons  = {'⏺', '📂', '⚙', '📋', '∿', '▥'};
+secTitles = {'Acquisition', 'Reanalysis', 'Physiological Filters', 'Diagnosis', ...
+    'Synthetic signals', 'Ablation'};
 secTips   = {'Acquisition (main.m workflow)', 'Reanalysis of a .mat file (replotear.m)', ...
-    'Physiological Filters','Diagnostic Table'};
+    'Physiological Filters', 'Diagnostic Table', 'Generate and validate synthetic I/Q', ...
+    'Run the M1, M2 and M3 benchmarks'};
 nSec = numel(secTitles);
 COL_BAR = [0.92 0.92 0.92];
 COL_ACT = [0.78 0.87 1.00];
@@ -146,6 +152,97 @@ gDg.Padding = [0 4 0 0];
 tblDiag = uitable(gDg, 'ColumnName', {'Parameter', 'Value'}, ...
     'RowName', {}, 'ColumnWidth', {170, 'auto'}, 'Data', cell(0, 2));
 
+% --- Section 5: Synthetic signals ---
+gSyn = uigridlayout(secPanels(5), [1 1]);
+gSyn.Padding = [0 4 0 0];
+synTabs = uitabgroup(gSyn);
+tabGenerate = uitab(synTabs, 'Title', 'Generate');
+tabValidate = uitab(synTabs, 'Title', 'Validate');
+
+synFields = {
+    'RR',           'RR (breaths/min)',       15,            [eps Inf];
+    'HR',           'HR (beats/min)',         70,            [eps Inf];
+    'Duration',     'Duration (s)',          60,            [eps Inf];
+    'SNR_dB',       'SNR (dB or Inf)',        '30',          [];
+    'FreqOffset',   'Residual offset (Hz)',  0,             [-Inf Inf];
+    'CenterOffset', 'Initial I/Q center',    '-0.20+0.15i', [];
+    'CenterDrift',  'I/Q center drift',      '0',           [];
+    'Amplitude',    'I/Q arc radius',        0.45,          [eps Inf];
+    'RespAmp_mm',   'Breathing amplitude (mm)', 4,           [0 Inf];
+    'HeartAmp_mm',  'Heartbeat amplitude (mm)', 0.3,         [0 Inf];
+    'RespHarmonic', 'Respiratory harmonic ratio', 0.2,       [0 Inf];
+    'Carrier_Hz',   'Radar carrier (Hz)',     5.94e9,        [eps Inf];
+    'Fs_out',       'Baseband rate (Hz)',     100,           [1 Inf];
+    'Fs_raw',       'Raw rate (Hz)',          1e6,           [1 Inf];
+    'LowIF_Hz',     'Low-IF tone (Hz)',       1e5,           [eps Inf];
+    'Seed',         'Seed (optional)',       '',            []
+};
+gGen = uigridlayout(tabGenerate, [size(synFields,1)+4 2]);
+gGen.RowHeight = [{26, 42}, repmat({26},1,size(synFields,1)), {36, 52}];
+gGen.ColumnWidth = {'1x', 108};
+gGen.RowSpacing = 5;
+gGen.Padding = [4 6 4 6];
+gGen.Scrollable = 'on';
+uilabel(gGen, 'Text', 'Signal mode');
+ddSynMode = uidropdown(gGen, 'Items', {'Baseband', 'Low-IF'}, ...
+    'ItemsData', {'baseband', 'lowif'}, 'Value', 'baseband', ...
+    'ValueChangedFcn', @(~,~) updateSyntheticMode(), 'Tag', 'echo.synthetic.mode');
+lblSynMode = uilabel(gGen, 'Text', '', NOTE{:});
+lblSynMode.Layout.Column = [1 2];
+synEditors = struct();
+for k = 1:size(synFields,1)
+    name = synFields{k,1};
+    initial = synFields{k,3};
+    uilabel(gGen, 'Text', synFields{k,2});
+    tag = ['echo.synthetic.' name];
+    if isnumeric(initial)
+        synEditors.(name) = uieditfield(gGen, 'numeric', 'Value', initial, ...
+            'Limits', synFields{k,4}, 'ValueDisplayFormat', '%.8g', 'Tag', tag);
+    else
+        synEditors.(name) = uieditfield(gGen, 'text', 'Value', initial, 'Tag', tag);
+    end
+end
+btnSynGenerate = uibutton(gGen, 'Text', 'Generate and save MAT...', ...
+    'FontWeight', 'bold', 'BackgroundColor', [0.85 0.93 1.0], ...
+    'ButtonPushedFcn', @(~,~) onGenerateSynthetic(), 'Tag', 'echo.synthetic.generate');
+btnSynGenerate.Layout.Column = [1 2];
+lblSynFile = uilabel(gGen, 'Text', '', 'WordWrap', 'on', 'Interpreter', 'none');
+lblSynFile.Layout.Column = [1 2];
+
+gVal = uigridlayout(tabValidate, [5 2]);
+gVal.RowHeight = {42, 26, 36, '1x', 38};
+gVal.ColumnWidth = {'1x', 80};
+gVal.Padding = [4 6 4 6];
+l = uilabel(gVal, 'Text', 'Test the same RR and HR values across seven synthetic conditions.', NOTE{:});
+l.Layout.Column = [1 2];
+uilabel(gVal, 'Text', 'Captures per condition');
+edtSynRep = uieditfield(gVal, 'numeric', 'Value', 20, 'Limits', [1 Inf], ...
+    'RoundFractionalValues', 'on', 'Tag', 'echo.synthetic.repetitions');
+btnSynValidate = uibutton(gVal, 'Text', 'Run synthetic validation', ...
+    'FontWeight', 'bold', 'BackgroundColor', [0.88 0.97 0.88], ...
+    'ButtonPushedFcn', @(~,~) onValidateSynthetic(), 'Tag', 'echo.synthetic.validate');
+btnSynValidate.Layout.Column = [1 2];
+tblSynthetic = uitable(gVal, 'Data', cell(0,6), 'RowName', {}, ...
+    'ColumnName', {'Condition', 'RR cov. %', 'HR cov. %', 'RR MAE', 'HR MAE', 'HR >10 bpm'}, ...
+    'ColumnWidth', {160, 64, 64, 62, 62, 78}, 'Tag', 'echo.synthetic.results');
+tblSynthetic.Layout.Column = [1 2];
+l = uilabel(gVal, 'Text', 'MAE uses accepted estimates. See the Log for the full report.', NOTE{:});
+l.Layout.Column = [1 2];
+
+% --- Section 6: Ablation ---
+gAbl = uigridlayout(secPanels(6), [5 1]);
+gAbl.RowHeight = {58, 26, 38, 55, '1x'};
+gAbl.Padding = [0 4 0 0];
+uilabel(gAbl, 'Text', ['Checks the IDs in data/ against ECHO_samples.xlsx and runs ' ...
+    'M1 (evaluation), M2 (common subsets) and M3 (rejection).'], 'WordWrap', 'on');
+chkAblFigures = uicheckbox(gAbl, 'Text', 'Generate M3 figures', 'Value', false, ...
+    'Tag', 'echo.ablation.figures');
+btnAblation = uibutton(gAbl, 'Text', 'Run M1, M2 and M3', ...
+    'FontWeight', 'bold', 'BackgroundColor', [0.85 0.93 1.0], ...
+    'ButtonPushedFcn', @(~,~) onRunAblation(), 'Tag', 'echo.ablation.run');
+uilabel(gAbl, 'Text', 'Running the study updates the three result workbooks in benchmarks/.', NOTE{:});
+lblAblResult = uilabel(gAbl, 'Text', '', 'WordWrap', 'on', 'VerticalAlignment', 'top');
+
 % ---------------- Right column (tabs) ----------------------------
 gRight = uigridlayout(gMain, [2 1]);
 gRight.Layout.Row = 1; gRight.Layout.Column = 3;
@@ -199,7 +296,10 @@ tabFig = uitab(tg, 'Title', 'Analytical Figures');
 gFig = uigridlayout(tabFig, [8 1]);
 gFig.RowHeight = {56, 66, 66, 66, 66, 172, 66, '1x'};
 gFig.RowSpacing = 6;
-try gFig.Scrollable = 'on'; catch, end
+try
+    gFig.Scrollable = 'on';
+catch ME 
+end
 
 pOut = uipanel(gFig, 'Title', 'Export Folder (PDF / PNG / FIG)', 'FontWeight', 'bold');
 gOut = uigridlayout(pOut, [1 3]);
@@ -234,10 +334,10 @@ btnF5 = uibutton(gF5, 'Text', 'Generar', 'FontWeight', 'bold', ...
     'ButtonPushedFcn', @(~,~) onFig5());
 btnF5.Layout.Row = [1 2]; btnF5.Layout.Column = 3;
 lblF5 = uilabel(gF5, 'Text', ['A (HR accepted) and B (HR rejected) are selected from the sheet' ...
-    'Results from the xlsx file (Original_control). Its spectra are obtained from the .mat file using replotear.m.'], ...
+    'Results from the xlsx file (Base_ECHO). Its spectra are obtained from the .mat file using replotear.m.'], ...
     'WordWrap', 'on', 'FontColor', [0.35 0.35 0.35]);
 lblF5.Layout.Row = 2; lblF5.Layout.Column = [1 2];
-edtXlsx = uieditfield(gF5, 'text', 'Placeholder', 'benchmarks/resultados_ablacion_ECHO*.xlsx', ...
+edtXlsx = uieditfield(gF5, 'text', 'Placeholder', 'benchmarks/M1_results_ablation_ECHO.xlsx', ...
     'Editable', 'off');
 edtXlsx.Layout.Row = 3; edtXlsx.Layout.Column = 1;
 btnXlsxReload = uibutton(gF5, 'Text', '⟳ Recargar', ...
@@ -260,7 +360,7 @@ btnManB.Layout.Row = 5; btnManB.Layout.Column = 3;
 
 [stF6, btnF6] = makeFigCard(gFig, 'Figure 6 - Performance and Ablation  (plot_figura6.m)', ...
     ['Standalone script: reads benchmarks/ECHO_ablation_results*.xlsx and exports to ' ...
-    'figures/paper_figures. Note: Run "close all; clc".'], ...
+    'figures/paper_figures.'], ...
     @(~,~) onFigure('f6'));
 
 uilabel(gFig, 'Text', ['The figures open in separate windows, and each function exports them ' ...
@@ -282,9 +382,10 @@ lblStatus.Layout.Row = 2; lblStatus.Layout.Column = [2 3];
 busyButtons = [btnCapture, btnBrowse, btnReanalyze, btnSaveCap, ...
     btnSaveRes, btnFigure, btnClear, btnOutBrowse, btnOutOpen, ...
     btnDiag, btnF2, btnF3, btnF4, btnF5, btnF6, btnManA, btnManB, ...
-    btnXlsx, btnXlsxReload];
+    btnXlsx, btnXlsxReload, btnSynGenerate, btnSynValidate, btnAblation];
 
 showSection(1);
+updateSyntheticMode();
 updateFilterEnable();
 updateActionEnable();
 checkDependencies();
@@ -298,6 +399,143 @@ end
 % ========================================================================
 % CALLBACKS
 % ========================================================================
+    function updateSyntheticMode()
+        lowIF = strcmp(ddSynMode.Value, 'lowif');
+        synEditors.Fs_raw.Enable = onoff(lowIF);
+        synEditors.LowIF_Hz.Enable = onoff(lowIF);
+        if lowIF
+            lblSynMode.Text = 'Low-IF MAT files can be loaded in Reanalysis and may be large.';
+        else
+            lblSynMode.Text = 'Baseband MAT files contain I/Q for direct use with the estimator.';
+        end
+    end
+
+    function onGenerateSynthetic()
+        mode = ddSynMode.Value;
+        try
+            options = readSyntheticOptions(mode);
+        catch ME
+            showError('Synthetic signal options', ME);
+            return;
+        end
+
+        [name, folder] = uiputfile({'*.mat', 'MATLAB data (*.mat)'}, ...
+            'Save synthetic capture', fullfile(projectDir, ['synthetic_' mode '.mat']));
+        if isequal(name, 0), return; end
+        file = fullfile(folder, name);
+
+        setBusy(true, 'Generating synthetic capture...');
+        cleanupBusy = onCleanup(@() finishBusy()); 
+        try
+            showProgress('Synthetic signals', 'Generating and saving I/Q...');
+            generated = runLogged(@() generate_synthetic_iq( ...
+                options{:}, 'Mode', mode, 'OutFile', file), 3);
+            sampleCount = numel(generated{1});
+            cfg = generated{2};
+            truth = generated{3};
+            clear generated
+            if ~isfile(file)
+                error('ECHO:SyntheticSaveFailed', 'The generator did not save the MAT file.');
+            end
+            lblSynFile.Text = sprintf('Saved %s\nRR %.1f | HR %.1f', ...
+                name, truth.RR_bpm, truth.HR_bpm);
+            if strcmp(mode, 'lowif')
+                edtFile.Value = file;
+            end
+            appendLog(sprintf('Synthetic %s: %d samples at %.8g Hz | RR %.2f | HR %.2f\n%s', ...
+                mode, sampleCount, cfg.fs, truth.RR_bpm, truth.HR_bpm, file));
+            setStatus('Synthetic capture saved.');
+        catch ME
+            showError('Synthetic signal generation', ME);
+        end
+    end
+
+    function options = readSyntheticOptions(mode)
+        options = cell(1, 2*size(synFields,1));
+        for idx = 1:size(synFields,1)
+            name = synFields{idx,1};
+            value = synEditors.(name).Value;
+            switch name
+                case 'Seed'
+                    if isempty(strtrim(value))
+                        value = [];
+                    else
+                        value = str2double(value);
+                        validateattributes(value, {'double'}, ...
+                            {'real', 'finite', 'integer', '>=', 0, '<=', 2^32-1}, ...
+                            'Synthetic signals', 'Seed');
+                    end
+                case 'SNR_dB'
+                    value = str2double(value);
+                    if ~isreal(value) || isnan(value) || value == -Inf
+                        error('ECHO:InvalidSyntheticSNR', 'SNR must be a real number or Inf.');
+                    end
+                case {'CenterOffset', 'CenterDrift'}
+                    value = str2double(value);
+                    if ~isfinite(value)
+                        error('ECHO:InvalidSyntheticCenter', ...
+                            'Enter %s as a number such as 0.3-0.1i.', name);
+                    end
+                otherwise
+                    validateattributes(value, {'double'}, {'scalar', 'real', 'finite'}, ...
+                        'Synthetic signals', name);
+            end
+            options(2*idx-1:2*idx) = {name, value};
+        end
+        fs = synEditors.Fs_out.Value;
+        if strcmp(mode, 'lowif')
+            fs = synEditors.Fs_raw.Value;
+            if synEditors.LowIF_Hz.Value >= fs/2
+                error('ECHO:InvalidSyntheticLowIF', 'The low-IF tone must be below half the raw sample rate.');
+            end
+        end
+        if round(fs*synEditors.Duration.Value) < 1
+            error('ECHO:InvalidSyntheticDuration', 'The duration and sample rate must yield at least one sample.');
+        end
+    end
+
+    function onValidateSynthetic()
+        repetitions = edtSynRep.Value;
+        setBusy(true, 'Running synthetic validation...');
+        cleanupBusy = onCleanup(@() finishBusy()); 
+        try
+            validateattributes(repetitions, {'double'}, {'scalar','finite','integer','positive'});
+            showProgress('Synthetic validation', ...
+                sprintf('Processing %d captures per condition...', repetitions));
+            out = runLogged(@() validate_with_synthetic(repetitions), 1);
+            result = out{1};
+            values = [100*[result.CoverageRR].', 100*[result.CoverageHR].', ...
+                [result.MAE_RR].', [result.MAE_HR].', [result.GrossHR].'];
+            tblSynthetic.Data = [{result.Condition}.', num2cell(round(values, 2))];
+            setStatus('Synthetic validation complete.');
+        catch ME
+            showError('Synthetic validation', ME);
+        end
+    end
+
+    function onRunAblation()
+        choice = uiconfirm(fig, ['The workflow reprocesses the matched captures in data/ ' ...
+            'and updates the M1, M2 and M3 workbooks. Run the study?'], 'Ablation study', ...
+            'Options', {'Run', 'Cancel'}, 'DefaultOption', 2, 'CancelOption', 2);
+        if ~strcmp(choice, 'Run'), return; end
+
+        makeFigures = chkAblFigures.Value;
+        setBusy(true, 'Running M1, M2 and M3...');
+        cleanupBusy = onCleanup(@() finishBusy()); 
+        try
+            lblAblResult.Text = '';
+            showProgress('Ablation study', 'Checking inputs and running M1, M2 and M3...');
+            out = runLogged(@() reproduce_ablation_ECHO(makeFigures), 1);
+            files = out{1};
+            appendLog({['M1: ' char(files.M1)]; ['M2: ' char(files.M2)]; ['M3: ' char(files.M3)]});
+            lblAblResult.Text = 'M1, M2 and M3 completed. Workbook paths are listed in the Log.';
+            loadXlsx(files.M1);
+            setStatus('Ablation and rejection analyses complete.');
+        catch ME
+            showError('Ablation study', ME);
+        end
+    end
+
     function onCapture()
         sel = uiconfirm(fig, ['cw.m will be run using the settings defined in that file. ' ...
             'The interface will remain locked until the capture is complete ' ...
@@ -310,7 +548,7 @@ end
 
         setBusy(true, 'Capturing with cw.m (see command window)...');
         showProgress('Capture in progress', 'RUnning cw.m...');
-        cleanupBusy = onCleanup(@() finishBusy());
+        cleanupBusy = onCleanup(@() finishBusy()); 
 
         appendLog(sprintf('\n===== NEW CAPTURE %s =====', datestr(now, 'yyyy-mm-dd HH:MM:SS')));
         try
@@ -398,7 +636,7 @@ end
 
         setBusy(true, 'Reanalysing...');
         showProgress('Reanalysis', 'Cargando captura...');
-        cleanupBusy = onCleanup(@() finishBusy());
+        cleanupBusy = onCleanup(@() finishBusy()); 
 
         appendLog(sprintf('\n===== REANÁLISIS %s =====\n%s', ...
             datestr(now, 'yyyy-mm-dd HH:MM:SS'), file));
@@ -449,7 +687,7 @@ end
         figure(fig);
         if isequal(f, 0), return; end
         setBusy(true, 'Saving capture...');
-        c = onCleanup(@() setBusy(false));
+        c = onCleanup(@() setBusy(false)); 
         if saveCapture(fullfile(p, f))
             S.file = fullfile(p, f);
             edtFile.Value = S.file;
@@ -546,7 +784,7 @@ end
     function runFigure(name, fn)
         setBusy(true, ['Generanting ' name '...']);
         showProgress('Analytical Figures', ['Generating and Exporting ' name '...']);
-        cleanupBusy = onCleanup(@() finishBusy());
+        cleanupBusy = onCleanup(@() finishBusy()); 
         appendLog(sprintf('\n===== %s (%s) =====', upper(name), datestr(now, 'HH:MM:SS')));
         try
             runLogged(fn, 0);
@@ -564,7 +802,7 @@ end
             return;
         end
         setBusy(true, 'Preparing Figure 5...');
-        cleanupBusy = onCleanup(@() finishBusy());
+        cleanupBusy = onCleanup(@() finishBusy()); 
         appendLog(sprintf('\n===== FIGURE 5 (%s) =====', datestr(now, 'HH:MM:SS')));
         appendLog(sprintf('A: %s\nB: %s', fA, fB));
         try
@@ -630,13 +868,11 @@ end
 
     function loadXlsx(file)
         if isempty(file)
-            L = dir(fullfile(projectDir, 'benchmarks', 'resultados_ablacion_ECHO*.xlsx'));
-            if isempty(L)
-                appendLog('Figure 5: The file "benchmarks/results_ablation_ECHO*.xlsx" was not found.');
+            file = fullfile(projectDir, 'benchmarks', 'M1_results_ablation_ECHO.xlsx');
+            if ~isfile(file)
+                appendLog('Figure 5: benchmarks/M1_results_ablation_ECHO.xlsx was not found.');
                 return;
             end
-            [~, ix] = max([L.datenum]);
-            file = fullfile(L(ix).folder, L(ix).name);
         end
         try
             C = readcell(file, 'Sheet', 'Resultados');
@@ -644,11 +880,14 @@ end
             C = C(2:end, :);
             vc = find(H == "Variante", 1);
             if ~isempty(vc)
-                C = C(strtrim(string(C(:, vc))) == "Original_control", :);
+                C = C(strtrim(string(C(:, vc))) == "Base_ECHO", :);
+                if isempty(C), error('No Base_ECHO rows were found in Resultados.'); end
             end
             hc = find(H == "HR_bpm", 1);
             if isempty(hc), error('The HR_bpm column was not found in the results.'); end
             rc = find(H == "HR_real", 1);
+            sc = find(H == "Estado_HR", 1);
+            cc = find(H == "hr_candidate_bpm", 1);
             fc = findFileColumn(H, C);
             if isempty(fc)
                 error(['No column with the name .mat was found in Results. ' ...
@@ -664,7 +903,8 @@ end
                 if isfinite(hr)
                     itA{end+1} = sprintf('%s  |  HR %.1f bpm  (ref %s)', short, hr, num(ref, '%.1f'));
                     dA{end+1} = nm;
-                else
+                elseif (isempty(sc) || strcmpi(cellText(C{r, sc}), 'RECHAZADA_BAJA_CONFIANZA')) && ...
+                        (isempty(cc) || isfinite(cellNum(C{r, cc})))
                     itB{end+1} = sprintf('%s  |  HR rejected  (ref %s)', short, num(ref, '%.1f'));
                     dB{end+1} = nm;
                 end
@@ -853,8 +1093,9 @@ end
         if isfile(tmp)
             try
                 appendLog(splitlines(fileread(tmp)));
-            catch
+            catch ME 
             end
+
             delete(tmp);
         end
         if strcmpi(oldDiary, 'on')
@@ -1005,6 +1246,10 @@ end
         btnSaveCap.Enable = onoff(~isempty(S.rx));
         btnSaveRes.Enable = onoff(~isempty(S.info));
         btnFigure.Enable  = onoff(~isempty(S.info));
+        hasGenerator = hasFn('generate_synthetic_iq');
+        btnSynGenerate.Enable = onoff(hasGenerator);
+        btnSynValidate.Enable = onoff(hasGenerator && hasFn('validate_with_synthetic'));
+        btnAblation.Enable = onoff(hasFn('reproduce_ablation_ECHO'));
         updateFigureStatus();
     end
 
@@ -1079,6 +1324,9 @@ end
         end
         if ~isfolder(figDir)
             appendLog(['NOTICE: The figures folder was not found: ' figDir]);
+        end
+        if ~isfolder(syntheticDir)
+            appendLog(['NOTICE: The synthetic signal folder was not found: ' syntheticDir]);
         end
         if ~license('test', 'Signal_Toolbox')
             appendLog('NOTICE: Signal Processing Toolbox not available (designfilt).');

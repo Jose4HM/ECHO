@@ -29,6 +29,7 @@ project_dir = fileparts(analysis_dir);
 mat_dir = fullfile(project_dir,'data');
 
 addpath(project_dir);
+setupProject();
 
 if ~isfolder(mat_dir)
     error('The m folder was not found: %s',mat_dir);
@@ -63,7 +64,7 @@ hoja_referencias = 'Samples';
 
 
 %% 3. FIND THE RECORDINGS
-data = fullfile('..', 'data');
+data = mat_dir;
 lista = dir(fullfile(data, '**', 'S*.mat'));
 
 archivos = {};

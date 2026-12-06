@@ -1,4 +1,4 @@
-function [rpm_est, bpm_est, info] = processing_vital_signs(buffer_IQ, Fs, dHP, dLP_rr)
+function [rpm_est, bpm_est, info] = processing_vital_signs(buffer_IQ, Fs, dHP, dLP_rr, opts)
 % =========================================================================
 % ECHO - Experimental Continuous-Wave Human Observation
 % Copyright (C) 2026 Jose A. Hancco Mamani
@@ -15,7 +15,7 @@ function [rpm_est, bpm_est, info] = processing_vital_signs(buffer_IQ, Fs, dHP, d
 %
 % Syntax:
 %   [rpm_est, bpm_est, info] = processing_vital_signs( ...
-%       buffer_IQ, Fs, dHP, dLP_rr)
+%       buffer_IQ, Fs, dHP, dLP_rr, opts)
 %
 % Description:
 %   This function processes complex baseband I/Q samples
@@ -24,7 +24,7 @@ function [rpm_est, bpm_est, info] = processing_vital_signs(buffer_IQ, Fs, dHP, d
 %
 %   The processing pipeline includes residual Tx-Rx carrier
 %   offset compensation, dynamic I/Q circle centering,
-%   phase extraction, cubic detrending, digital filtering,
+%   phase extraction, digital filtering,
 %   spectral analysis, and confidence-based estimation.
 %
 % Inputs:
@@ -36,6 +36,15 @@ function [rpm_est, bpm_est, info] = processing_vital_signs(buffer_IQ, Fs, dHP, d
 %   dLP_rr    - Low-pass digital filter object used to obtain
 %               the respiratory signal.
 %               Both filters must match Fs.
+%   opts      - (Optional) structure of logical flags used to disable
+%               individual stages in ablation studies. Every field
+%               defaults to true, which gives the standard pipeline:
+%                 use_carrier_correction - residual Tx-Rx carrier-offset
+%                                          compensation.
+%                 use_dynamic_center     - time-varying I/Q centering. If
+%                                          false, a single global Kasa
+%                                          center is used.
+%               Omit this argument for normal processing.
 %
 % Outputs:
 %   rpm_est - Estimated respiratory rate in breaths/min.
@@ -52,7 +61,7 @@ function [rpm_est, bpm_est, info] = processing_vital_signs(buffer_IQ, Fs, dHP, d
 %   1. Input and filter validation.
 %   2. Residual Tx-Rx carrier-offset compensation.
 %   3. I/Q circle centering and phase extraction.
-%   4. Cubic detrending, filtering, and edge trimming.
+%   4. High-pass filtering and edge trimming.
 %   5. Respiratory-rate estimation.
 %   6. Heart-rate estimation and confidence assessment.
 %
@@ -62,6 +71,19 @@ function [rpm_est, bpm_est, info] = processing_vital_signs(buffer_IQ, Fs, dHP, d
 % Note:
 %   The function returns NaN when an estimate does not
 %   satisfy the implemented confidence criteria.
+
+% -------------------------------------------------------------------------
+% 0. Processing Options (ablation switches)
+% -------------------------------------------------------------------------
+% All stages are enabled by default (standard pipeline).
+if nargin < 5 || isempty(opts)
+    opts = struct();
+end
+if ~isstruct(opts)
+    error('opts must be a structure.');
+end
+if ~isfield(opts, 'use_carrier_correction'), opts.use_carrier_correction = true; end
+if ~isfield(opts, 'use_dynamic_center'),     opts.use_dynamic_center     = true; end
 
 % -------------------------------------------------------------------------
 % 1. Analysis Parameters
@@ -154,15 +176,23 @@ info = struct( ...
     'phi', [], 'x', [], 'x_rr', [], 'x_hr', [], ...
     'f_rr_axis', [], 'P_rr', [], 'f_hr_axis', [], 'P_hr', [], ...
     'f_rr_est', NaN, 'f_hr_est', NaN);
+info.ablation = opts;   % Options used in this run (for traceability).
 
 % ========================================================================
 % 3. Residual Tx–Rx Carrier-Frequency Offset Compensation
 % ========================================================================
 S_iq = buffer_IQ;
-if dur_cap_s >= 30
-    [S_iq, f_off, vueltas, deriva_pp] = quitar_offset_portadora(S_iq, Fs);
+if opts.use_carrier_correction
+    if dur_cap_s >= 30
+        [S_iq, f_off, vueltas, deriva_pp] = quitar_offset_portadora(S_iq, Fs);
+    else
+        [S_iq, f_off, vueltas, deriva_pp] = quitar_offset_portadora(S_iq, Fs, 0);
+    end
 else
-    [S_iq, f_off, vueltas, deriva_pp] = quitar_offset_portadora(S_iq, Fs, 0);
+    % Ablation: skip the residual Tx-Rx carrier-offset compensation.
+    f_off = NaN;
+    vueltas = NaN;
+    deriva_pp = NaN;
 end
 info.carrier_offset_hz = f_off;
 info.lo_drift_pp_rad = deriva_pp;
@@ -192,7 +222,14 @@ fprintf('Removed slow drift       : %.2f rad peak-to-peak\n', deriva_pp);
 % ========================================================================
 % 4. I/Q Circle Centering and Phase Extraction
 % ========================================================================
-[c_t, c0, R0, n_fits] = estimar_centro_circulo(S_iq, Fs, circ_win_s);
+if opts.use_dynamic_center
+    [c_t, c0, R0, n_fits] = estimar_centro_circulo(S_iq, Fs, circ_win_s);
+else
+    % Ablation: a single global Kasa center for the whole recording.
+    [c0, R0] = fit_circle_kasa(S_iq);
+    c_t = repmat(c0, numel(S_iq), 1);
+    n_fits = 0;
+end
 info.circle_radius = R0;
 info.center_offset_ratio = abs(c0)/(R0 + eps);
 
@@ -229,6 +266,7 @@ if info.arc_span_rad > 6
     warning('IQ opening of %.2f rad: likely to result in significant body movement.', info.arc_span_rad);
 end
 
+% Evitar puntos extremadamente proximos al origen tras el centrado.
 n = (0:numel(phi_raw)-1).';
 radio = abs(Z);
 radio_min = 0.20 * median(radio);
@@ -238,16 +276,17 @@ if nnz(idx_ok) >= max(16, round(0.5*numel(phi_raw))) && ~all(idx_ok)
 end
 
 % ========================================================================
-% 5. Cubic Detrending, Filtering, and Edge Trimming
+% 5. High-Pass Filtering and Edge Trimming
 % ========================================================================
-% Normalizing the sample-index axis improves numerical
-% conditioning in the cubic polynomial fit.
-u = linspace(-1, 1, numel(phi_raw)).';
-p = polyfit(u, phi_raw, 3);
-phi_det = phi_raw - polyval(p, u);
+% Note: earlier versions removed a cubic trend from the phase before
+% filtering. That stage was dropped because disabling it left the HR results
+% unchanged and the RR results practically unchanged; the high-pass filter
+% (dHP) already removes slow trends.
 
-
-x_hp_full = filtfilt(dHP, phi_det);
+% Filtrar SIEMPRE sobre la captura completa. Luego se recortan todos los
+% canales con los mismos indices; asi no se crean nuevos transitorios al
+% filtrar una senal que ya fue recortada.
+x_hp_full = filtfilt(dHP, phi_raw);
 x_rr_full = filtfilt(dLP_rr, x_hp_full);
 
 trim_s = max(1.5, min(trim_s, 0.12 * dur_cap_s));
@@ -291,6 +330,10 @@ else
     info.f_rr_est = f_rr_est;
     info.rr_candidate_rpm = double(60*f_rr_est);
 
+    % Un pico global no demuestra respiracion: una sola joroba o un
+    % transitorio de borde tambien produce un pico estrecho. Exigir que la
+    % misma frecuencia reaparezca en varias ventanas y con amplitud
+    % razonablemente persistente durante toda la captura util.
     [info.rr_window_rpm, info.rr_window_prominence, ...
         info.rr_window_agreement, info.rr_amplitude_ratio, ...
         f_rr_consensus, info.rr_consensus_prominence] = ...
@@ -313,6 +356,12 @@ else
     end
     acuerdo_rr_ok = info.rr_window_agreement+eps >= acuerdo_rr_requerido;
    
+    % Dos salvaguardas dependientes de evidencia, no de una RR esperada:
+    % (1) una linea global muy dominante puede sobrevivir a una ventana
+    %     contaminada por movimiento;
+    % (2) por debajo de 8 rpm, una ventana de 12 s contiene menos de dos
+    %     ciclos y no puede votar de forma estable, por lo que manda la
+    %     captura completa si su pico y persistencia son fuertes.
     evidencia_global_fuerte = rr_quality.prominence >= 3.0 && ...
         rr_quality.score_ratio >= 1.50;
     evidencia_rr_lenta = info.rr_candidate_rpm <= 8 && ...
@@ -354,6 +403,8 @@ end
 % ========================================================================
 % 7. Heart-Rate Estimation
 % ========================================================================
+% La banda se fija independientemente de RR. Los armonicos de respiracion
+% se tratan en el selector; no se desplaza artificialmente el limite bajo.
 dHR = designfilt('bandpassiir', 'FilterOrder', 4, ...
     'HalfPowerFrequency1', hr_min_hz, ...
     'HalfPowerFrequency2', hr_max_hz, ...
@@ -369,6 +420,10 @@ info.P_hr = P_hr;
 
 mask_hr = (f_hr_ax >= hr_min_hz) & (f_hr_ax <= hr_max_hz);
 
+% La frecuencia cardiaca se selecciona de manera independiente de RR.
+% Penalizar candidatos cercanos a n*RR desplazo un HR real de 62.6 a
+% 74.0 bpm cuando RR era 20 rpm. La coincidencia con armonicos se usa mas
+% abajo para exigir mayor confianza, nunca para mover el pico candidato.
 rr_for_hr = NaN;
 
 [f_hr_est, hr_quality] = select_hr_peak_robust(f_hr_ax, P_hr, mask_hr, rr_for_hr);
@@ -383,6 +438,10 @@ if ~isfinite(f_hr_est) || f_hr_est < hr_min_hz || f_hr_est > hr_max_hz
     return;
 end
 
+% El maximo espectral cardiaco puede ser el segundo armonico del pulso.
+% No se fuerza ningun rango "esperado": se conserva el candidato bruto y
+% solo se pliega a f/2 cuando el propio espectro muestra soporte comparable
+% en el subarmonico. Esto permite distinguir 2*HR de una taquicardia real.
 hr_bpm_raw = double(60*f_hr_est);
 info.hr_spectral_bpm_raw = hr_bpm_raw;
 info.hr_subharmonic_ratio = soporte_subarmonico( ...
@@ -398,14 +457,23 @@ info.hr_spectral_bpm_fundamental = hr_bpm_espectral;
     x_hr, Fs, hr_win_s, hr_min_hz, hr_max_hz, hr_bpm_raw, rr_for_hr);
 n_hr_win = numel(info.hr_window_bpm);
 
+% Cada ventana aporta su pico y, si cabe en la banda, la hipotesis f/2.
+% Se usa un consenso de frecuencia; no se compara contra una referencia
+% clinica ni contra un rango adulto preferido.
 [info.hr_folded_bpm, info.hr_folded_agreement, ...
     info.hr_folded_spread] = consenso_hr_con_armonicos( ...
         info.hr_window_bpm, 60*hr_min_hz, 60*hr_max_hz);
 
 
+% Evidencia temporal independiente del espectro: el periodo dominante de
+% la autocorrelacion en la banda cardiaca.
 [info.hr_autocorr_bpm, info.hr_autocorr_peak] = ...
     candidato_hr_autocorr(x_hr, Fs, 60*hr_min_hz, 60*hr_max_hz);
 
+% Fusion robusta de tres estimadores. Dos estimadores deben coincidir; el
+% consenso de ventanas solo puede decidir por si mismo si es estable. La
+% tolerancia de 7 bpm corresponde aproximadamente a la resolucion efectiva
+% de ventanas de 15-20 s, no a los valores reales de esta validacion.
 tol_fusion_bpm = 7;
 est = [hr_bpm_espectral, info.hr_autocorr_bpm, info.hr_folded_bpm];
 par_espectral_ac = cercanos(est(1), est(2), tol_fusion_bpm);
@@ -427,6 +495,10 @@ else
     hr_bpm_fusion = NaN;
 end
 
+% x_hr esta expresada en radianes de fase, por lo que este piso no depende
+% de la ganancia ADC. 0.01 rad equivale a unas decenas de micrometros de
+% desplazamiento ida-vuelta a 5.94 GHz y separa actividad fisiologica de
+% la fase residual observada apuntando al vacio.
 x_hr_c = x_hr - median(x_hr);
 info.hr_signal_rms_rad = sqrt(mean(x_hr_c.^2));
 
@@ -522,14 +594,22 @@ for i0 = 1:hop:(N-Nw+1)
     rpm_win(end+1,1) = 60*fw;
     prom_win(end+1,1) = qw.prominence;
 
+    % Amplitud coherente exactamente en la frecuencia candidata global.
+    % Incluir constante y pendiente evita que una deriva local infle el tono.
     t = (0:Nw-1).'/Fs;
     A = [ones(Nw,1), t, sin(2*pi*f_ref*t), cos(2*pi*f_ref*t)];
     q = A\seg;
     amp_ref(end+1,1) = hypot(q(3),q(4));
 end
 
+% En ventanas cortas la prominencia cae aunque la respiracion sea real.
+% 1.2 solo habilita la votacion temporal; la aceptacion global conserva
+% los umbrales mas exigentes de prominencia y razon entre candidatos.
 validas = isfinite(rpm_win) & prom_win >= 1.2;
 
+% La mediana no favorece el intervalo de mayor amplitud: dos mitades con
+% respiracion visible a ambos lados del valor real deben combinarse, aunque
+% una mitad tenga mas energia por cambios de postura o distancia.
 if any(validas)
     rpm_mediana = median(rpm_win(validas));
     tol_rpm = max(3.5, 0.18*rpm_mediana);
@@ -655,6 +735,8 @@ for i0 = 1:hop:(N-Nw+1)
     m = (f >= fmin) & (f <= fmax);
 
 
+    % La consistencia usa el mismo criterio que la estimacion global:
+    % no borra armonicos respiratorios; los penaliza suavemente el selector.
     [f0, ~] = select_hr_peak_robust(f, P, m, f_rr);
     if isfinite(f0)
         bpm_win(end+1,1) = 60*f0;
@@ -669,6 +751,7 @@ end
 end
 
 function ratio = soporte_subarmonico(f, P, f_sub, f_full, half_width)
+% Relacion de amplitud entre un posible fundamental f/2 y el pico en f.
 if ~isfinite(f_sub) || ~isfinite(f_full) || f_sub <= 0 || f_full <= 0
     ratio = 0;
     return;
@@ -683,6 +766,8 @@ ratio = max(P(m_sub))/(max(P(m_full))+eps);
 end
 
 function [bpm, pico] = candidato_hr_autocorr(x, Fs, bpm_min, bpm_max)
+% Periodo cardiaco por autocorrelacion normalizada. Solo se consideran
+% maximos locales para evitar seleccionar mecanicamente un borde de banda.
 x = x(:) - mean(x);
 if numel(x) < round(3*Fs) || sqrt(mean(x.^2)) <= eps
     bpm = NaN;
@@ -708,6 +793,7 @@ else
     kk = loc(k);
 end
 
+% Refinamiento parabolico en muestras de retardo.
 d = 0;
 if kk > 1 && kk < numel(r)
     den = r(kk-1) - 2*r(kk) + r(kk+1);
@@ -728,6 +814,8 @@ end
 % ------------------------------------------------------------------------
 function [centro, acuerdo, dispersion] = consenso_hr_con_armonicos( ...
     bpm_win, bpm_min, bpm_max)
+% Agrupa los picos temporales admitiendo que una ventana haya seleccionado
+% 2*HR. La hipotesis f/2 no reemplaza el dato: compite con el pico bruto.
 bpm_win = bpm_win(isfinite(bpm_win));
 if isempty(bpm_win)
     centro = NaN;
@@ -879,6 +967,8 @@ for i = 1:numel(idx_peaks)
     nf = local_noise_floor(f_ax, P, f0, 0.12, 0.025, mask);
     prom = P(k)/(nf+eps);
 
+    % Sin prior fisiologico: todos los candidatos dentro de 6-45 rpm
+    % compiten exclusivamente por evidencia espectral.
     scores(i) = prom;
     proms(i) = prom;
     f_cands(i) = f0;
@@ -909,6 +999,10 @@ end
 end
 
 function f_est = prefer_rr_fundamental(f_est, f_ax, P, mask, bin_hz)
+% Comprobar tambien candidatos cercanos a 2*RR lento. Con solo 24 s utiles,
+% una respiracion de 6 rpm aporta unas 2.4 vueltas y el segundo armonico
+% puede dominar. El umbral inferior admite la incertidumbre de un bin en el
+% borde de 6 rpm; el pico final siempre se toma dentro de mask.
 if ~isfinite(f_est) || f_est < 10/60 || ...
         (f_est >= 12/60 && f_est < 24/60)
     return;
@@ -990,6 +1084,8 @@ for i = 1:numel(idx_peaks)
         end
     end
 
+    % Sin bonus por rango "adulto" ni penalizacion por frecuencia alta.
+    % Los armonicos respiratorios solo reciben una penalizacion SUAVE.
     scores(i) = prom/(1+harm_pen);
     f_cands(i) = f0;
 end
@@ -1094,11 +1190,17 @@ end
 % is controlled by the fc_track parameter.
 % ------------------------------------------------------------------------
 function [z_out, f_off, vueltas, deriva_pp] = quitar_offset_portadora(z, Fs, fc_track)
+% La correccion por defecto elimina solo el offset lineal TX/RX. Un
+% seguimiento paso-bajo de fase a 0.06 Hz tenia una constante temporal de
+% varios segundos y generaba una joroba artificial en los bordes, que el
+% detector confundia con respiracion. Se conserva fc_track solo para
+% diagnosticos offline explicitos.
 if nargin < 3 || isempty(fc_track), fc_track = 0; end
 
 N = numel(z);
 n = (0:N-1).';
 
+% Pico grueso cerca de DC.
 Nf = 2^nextpow2(8*N);
 Zf = fft(z, Nf);
 f = (0:Nf-1).'/Nf*Fs;
@@ -1110,9 +1212,11 @@ f0 = f(k);
 
 z1 = z .* exp(-1j*2*pi*f0*n/Fs);
 
+% Refinamiento mediante pendiente lineal de fase.
 psi = unwrap(angle(z1));
 u = linspace(-1,1,N).';
 p = polyfit(u, psi, 1);
+% du/dn = 2/(N-1). Convertir pendiente por u a rad/muestra.
 rad_per_sample = p(1) * 2/max(N-1,1);
 f1 = rad_per_sample*Fs/(2*pi);
 

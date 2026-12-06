@@ -1,5 +1,8 @@
 % Search for a recording with accepted RR and rejected HR
-data = fullfile('..', 'data');
+projectDir = fileparts(fileparts(mfilename('fullpath')));
+addpath(projectDir);
+setupProject();
+data = fullfile(projectDir, 'data');
 
 archivos = dir(fullfile(data, '**', 'S*.mat'));
 

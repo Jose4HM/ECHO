@@ -1,9 +1,12 @@
 function projectDir = setupProject()
 
-    projectDir = fileparts(mfilename('fullpath'));
+projectDir = fileparts(mfilename('fullpath'));
 
-    addpath(genpath(fullfile(projectDir, 'src')));
 
-    fprintf('Rutas del proyecto configuradas correctamente.\n');
+echoDir = fileparts(mfilename('fullpath'));
+
+addpath(genpath(echoDir));
+
+fprintf('Rutas del proyecto configuradas correctamente.\n');
 
 end
