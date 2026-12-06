@@ -8,10 +8,10 @@ dynamic I/Q centering, phase processing, and confidence-based estimation. The st
 
 MATLAB R2026a and Signal Processing Toolbox are required for offline processing. For live acquisition, install the [Nuand drivers and MATLAB bindings](https://www.nuand.com/win_installers/) for the bladeRF 2.0 micro xA4.
 
-Download the [v9.4 release](https://github.com/Jose4HM/ECHO/releases/tag/v9.4) or clone it:
+Download the [v9.5 release](https://github.com/Jose4HM/ECHO/releases/tag/v9.5) or clone it:
 
 ```bash
-git clone --branch v9.4 https://github.com/Jose4HM/ECHO.git
+git clone --branch v9.5 https://github.com/Jose4HM/ECHO.git
 ```
 
 Open the ECHO root in MATLAB and run `setupProject()`. Place the [example capture or study recordings](../data/README.md) in `data/`.

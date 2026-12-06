@@ -11,10 +11,10 @@ On 70 development recordings from eight resting participants, ECHO accepted RR i
 
 ## Quick start
 
-To reproduce the paper, clone the `v9.4` release or download its ZIP archive from the [GitHub releases page](https://github.com/Jose4HM/ECHO/releases).
+To reproduce the paper, clone the `v9.5` release or download its ZIP archive from the [GitHub releases page](https://github.com/Jose4HM/ECHO/releases).
 
 ```bash
-git clone --branch v9.4 https://github.com/Jose4HM/ECHO.git
+git clone --branch v9.5 https://github.com/Jose4HM/ECHO.git
 ```
 
 Open the repository root as the current folder in MATLAB and add the source files to the search path.
@@ -200,4 +200,4 @@ The recordings are distributed separately under [CC BY 4.0](https://creativecomm
 
 ## How to cite
 
-For the software, use the version-specific citation in [CITATION.cff](CITATION.cff) or the identifier linked from the [v9.4 release](https://github.com/Jose4HM/ECHO/releases/tag/v9.4). Cite the recordings separately using the OSF dataset DOI [10.17605/OSF.IO/SDM5B](https://doi.org/10.17605/OSF.IO/SDM5B).
+For the software, use the version-specific citation in [CITATION.cff](CITATION.cff) or the identifier linked from the [v9.5 release](https://github.com/Jose4HM/ECHO/releases/tag/v9.5). Cite the recordings separately using the OSF dataset DOI [10.17605/OSF.IO/SDM5B](https://doi.org/10.17605/OSF.IO/SDM5B).

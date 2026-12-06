@@ -5,6 +5,6 @@ type: software
 authors:
   - family-names: "Hancco Mamani"
     given-names: "Jose Antonio"
-version: "9.4"
+version: "9.5"
 license: GPL-3.0-only
 repository-code: "https://github.com/Jose4HM/ECHO"
