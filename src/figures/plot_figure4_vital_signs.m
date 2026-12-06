@@ -2,7 +2,7 @@ function plot_figure4_vital_signs(rpm,bpm,info,output_dir)
 % FIGURE 4 - RESPIRATORY AND CARDIAC SIGNAL EXTRACTION
 
 if nargin < 4 || isempty(output_dir)
-    output_dir = fullfile(pwd,'paper_figures');
+    output_dir = fullfile(fileparts(mfilename('fullpath')), 'paper_figures');
 end
 
 if ~exist(output_dir,'dir')

@@ -22,7 +22,7 @@ scriptDir = fileparts(mfilename('fullpath'));
 
 if nargin < 2 || isempty(output_dir)
     output_dir = fullfile(scriptDir, 'paper_figures');
-else
+elseif isempty(regexp(output_dir, '^(?:[A-Za-z]:[\\/]|[\\/])', 'once'))
     output_dir = fullfile(scriptDir, output_dir);
 end
 

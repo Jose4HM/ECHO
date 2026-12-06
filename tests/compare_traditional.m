@@ -5,7 +5,7 @@
 %   Implements a conventional phase-demodulation method using atan2,
 %   phase unwrapping, physiological filtering and FFT peak selection.
 %
-%   The same 70 recordings and common digital front-end are used
+%   The same recordings and common digital front-end are used
 %   to compare this baseline against the complete ECHO pipeline.
 %
 %   Baseline exclusions:
@@ -14,9 +14,8 @@
 %       - No Kasa circle fitting.
 %       - No cubic phase detrending.
 %       - No confidence-based rejection.
-% Necesitas: ECHO_samples.xlsx (con una hoja Samples) el mismo que se usa
-% para las demás analiticas, en la carpeta root los 4 scripts con la
-% carpeta mats_files que incluye los mats
+% References: benchmarks/ECHO_samples.xlsx, sheet Samples.
+% Recordings: data/S<participant>_<sample>.mat.
 % =========================================================================
 
 clear; clc; close all;
@@ -32,7 +31,7 @@ addpath(project_dir);
 setupProject();
 
 if ~isfolder(mat_dir)
-    error('The m folder was not found: %s',mat_dir);
+    error('The data folder was not found: %s',mat_dir);
 end
 
 fprintf('\n============================================\n');
@@ -40,62 +39,43 @@ fprintf(' ECHO - CONVENTIONAL BASELINE COMPARISON\n');
 fprintf('============================================\n');
 
 %% 2. REFERENCE FILE
-archivo_referencias = '';
-
-candidatos_referencias = { ...
-    fullfile('..', 'benchmarks', 'ECHO_samples.xlsx')};
-
-for k = 1:numel(candidatos_referencias)
-
-    ruta = fullfile(analysis_dir,candidatos_referencias{k});
-
-    if isfile(ruta)
-        archivo_referencias = ruta;
-        break;
-    end
-end
-
-if isempty(archivo_referencias)
-    error('Reference Excel file not found: %s', ...
-        fullfile(analysis_dir,'ablation','ECHO_samples.xlsx'));
+archivo_referencias = fullfile(project_dir, 'benchmarks', 'ECHO_samples.xlsx');
+if ~isfile(archivo_referencias)
+    error('Reference Excel file not found: %s', archivo_referencias);
 end
 
 hoja_referencias = 'Samples';
 
 
 %% 3. FIND THE RECORDINGS
-data = mat_dir;
-lista = dir(fullfile(data, '**', 'S*.mat'));
+lista = dir(fullfile(mat_dir, '**', 'S*.mat'));
 
 archivos = {};
+rutas = {};
 sujetos = [];
 muestras = [];
 
 for k = 1:numel(lista)
 
-    tok = regexp(lista(k).name, ...
-        '^S([1-8])_(\d+)\.mat$', ...
-        'tokens','once');
-
+    tok = regexp(lista(k).name, '^S(\d+)_(\d+)\.mat$', 'tokens', 'once');
     if isempty(tok)
         continue;
     end
 
-    s = str2double(tok{1});
-    m = str2double(tok{2});
+    archivos{end+1,1} = lista(k).name;
+    rutas{end+1,1} = fullfile(lista(k).folder, lista(k).name);
+    sujetos(end+1,1) = str2double(tok{1});
+    muestras(end+1,1) = str2double(tok{2});
+end
 
-    if m >= 1 && m <= 10
-
-        archivos{end+1,1} = lista(k).name;
-        sujetos(end+1,1) = s;
-        muestras(end+1,1) = m;
-
-    end
+if size(unique([sujetos,muestras], 'rows'), 1) ~= numel(archivos)
+    error('Duplicate recording identifiers found in %s.', mat_dir);
 end
 
 [~,orden] = sortrows([sujetos,muestras],[1 2]);
 
 archivos = archivos(orden);
+rutas = rutas(orden);
 sujetos = sujetos(orden);
 muestras = muestras(orden);
 
@@ -150,7 +130,7 @@ for k = 1:N
 
         %% Load MAT
 
-        archivo_mat = fullfile(mat_dir,archivos{k});
+        archivo_mat = rutas{k};
         S = load(archivo_mat);
 
         if isfield(S,'rx_continuous')
@@ -579,7 +559,7 @@ function [rrReal,hrReal] = cargar_referencias( ...
 
         id = strtrim(char(string(C{i,1})));
 
-        tok = regexp(id,'^([1-8])_(\d+)$', ...
+        tok = regexpi(id,'^S?(\d+)_(\d+)$', ...
             'tokens','once');
 
         if isempty(tok)
@@ -589,6 +569,7 @@ function [rrReal,hrReal] = cargar_referencias( ...
         rr = a_numero(C{i,2});
         hr = a_numero(C{i,3});
 
+        id = sprintf('%d_%d', str2double(tok{1}), str2double(tok{2}));
         mapa(id) = [rr,hr];
 
     end

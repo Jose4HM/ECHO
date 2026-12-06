@@ -5,7 +5,7 @@ function plot_figure5_validation( ...
 % ---------------------------------------------------------
 if nargin < 7 || isempty(output_dir)
     output_dir = fullfile(fileparts(mfilename('fullpath')), 'paper_figures');
-else
+elseif isempty(regexp(output_dir, '^(?:[A-Za-z]:[\\/]|[\\/])', 'once'))
     output_dir = fullfile(fileparts(mfilename('fullpath')), output_dir);
 end
 
