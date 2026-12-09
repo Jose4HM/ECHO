@@ -1,4 +1,5 @@
 # ECHO — Modular MATLAB software for contactless respiratory and heart rate estimation
+[![DOI](https://zenodo.org/badge/github/1413847403.svg)](https://doi.org/10.5281/zenodo.24898985)
 
 ECHO (Experimental Continuous-Wave Human Observation) is a modular MATLAB package for estimating respiratory rate (RR) and heart rate (HR) from complex I/Q recordings acquired with a software-defined continuous-wave radar. It combines low-intermediate-frequency (low-IF) downconversion, residual carrier-offset compensation, dynamic I/Q centering, phase processing, and confidence-based estimation.
 
