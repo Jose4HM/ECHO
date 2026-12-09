@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite this version of ECHO."
+title: "ECHO: MATLAB software for contactless respiratory-rate and heart-rate estimation"
+type: software
+authors:
+  - family-names: "Hancco Mamani"
+    given-names: "Jose Antonio"
+version: "9.5"
+license: GPL-3.0-only
+repository-code: "https://github.com/Jose4HM/ECHO"

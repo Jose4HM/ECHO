@@ -101,7 +101,7 @@ btnCapture = uibutton(gAcq, 'Text', '▶  New capture (cw.m)', ...
     'FontWeight', 'bold', 'BackgroundColor', [0.85 0.93 1.0], ...
     'ButtonPushedFcn', @(~,~) onCapture());
 chkAutoSave = uicheckbox(gAcq, 'Text', 'Automatically save .mat capture', 'Value', true);
-uilabel(gAcq, 'Text', 'Hardware (serial, gain, duration): edit in cw.m', NOTE{:});
+uilabel(gAcq, 'Text', 'For multiple SDRs, set ECHO_BLADERF_SERIAL before capture.', NOTE{:});
 uilabel(gAcq, 'Text', '');
 btnSaveCap = uibutton(gAcq, 'Text', '💾  Save capture...', ...
     'ButtonPushedFcn', @(~,~) onSaveCapture());
@@ -113,7 +113,7 @@ gRe.RowHeight = {20, 26, 38, 24, 36, '1x'};
 gRe.ColumnWidth = {'1x', 34};
 gRe.Padding = [0 4 0 0];
 l = uilabel(gRe, 'Text', 'File .mat'); l.Layout.Column = [1 2];
-edtFile = uieditfield(gRe, 'text', 'Placeholder', 'capture.mat o complete path');
+edtFile = uieditfield(gRe, 'text', 'Placeholder', 'capture.mat or full path');
 btnBrowse = uibutton(gRe, 'Text', '...', 'ButtonPushedFcn', @(~,~) onBrowse());
 btnReanalyze = uibutton(gRe, 'Text', 'Reanalize .mat', ...
     'FontWeight', 'bold', 'BackgroundColor', [0.88 0.97 0.88], ...
@@ -852,7 +852,7 @@ end
         [~, n, e] = fileparts(name);
         if isempty(e), e = '.mat'; end
         cands = {name, [name '.mat'], fullfile(defaultMatDir(), [n e]), ...
-            fullfile(projectDir, 'mats_files', [n e]), fullfile(scriptDir, [n e])};
+            fullfile(scriptDir, [n e])};
         for c = 1:numel(cands)
             if isfile(cands{c}), f = cands{c}; return; end
         end
@@ -1312,7 +1312,7 @@ end
     end
 
     function d = defaultMatDir()
-        d = fullfile(fileparts(scriptDir), 'mats_files');
+        d = fullfile(projectDir, 'data');
     end
 
     function checkDependencies()

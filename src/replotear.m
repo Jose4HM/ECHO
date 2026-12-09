@@ -16,12 +16,12 @@ if nargin < 3 || isempty(generar_figuras_paper)
     generar_figuras_paper = false;
 end
 
-if nargin < 4 || isempty(directorio_figuras)
-    directorio_figuras = fullfile(pwd, 'figures', 'paper_figures');
-end
-
 analysis_dir = fileparts(mfilename('fullpath'));
 project_dir = fileparts(analysis_dir);
+
+if nargin < 4 || isempty(directorio_figuras)
+    directorio_figuras = fullfile(analysis_dir, 'figures', 'paper_figures');
+end
 
 % Data directory
 mat_dir = fullfile(project_dir, 'data');

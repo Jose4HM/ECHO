@@ -6,3 +6,7 @@
 *.autosave
 *.eps
 *.MATLABDriveTag
+
+# Local M4 runs. The archived paper report is tracked separately.
+/benchmarks/M4_performance_ECHO.json
+/benchmarks/M4_prueba.json

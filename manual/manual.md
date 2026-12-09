@@ -2,41 +2,19 @@
 
 ECHO (Experimental Continuous-Wave Human Observation) is a MATLAB package for contactless respiratory-rate (RR) and heart-rate (HR) estimation using software-defined radio (SDR)-based
 continuous-wave radar. It integrates low-IF downconversion, residual frequency-offset compensation,
-dynamic I/Q centering, phase processing, and confidence-based estimation. Evaluated on 70 recordings from eight resting participants, ECHO produced valid RR and HR estimates in 85.7% and 90.0%
-of recordings, respectively. On common valid subsets, it reduced RR mean absolute error (MAE) by
-44.9% and root mean square error (RMSE) by 68.7% versus conventional arctangent demodulation.
-HR showed a smaller MAE reduction but a higher RMSE. Raw I/Q data and intermediate outputs
-support reproducible offline analysis.
+dynamic I/Q centering, phase processing, and confidence-based estimation. The study used 70 recordings from eight resting participants. ECHO accepted RR in 61 recordings (87.1%) and HR in 63 (90.0%). [The repository README](../README.md) documents the study results and how to reproduce them.
 
-## Requerimentes
+## Installation
 
-- Matlab R2026a
-- MATLAB Signal Processing Toolbox
-- bladeRF firmware 2.6.0-git-09c82087
-- blad FPGA image 0.16.0 or later
-- libbladeRF 2.6.0 or later.
+MATLAB R2026a and Signal Processing Toolbox are required for offline processing. For live acquisition, install the [Nuand drivers and MATLAB bindings](https://www.nuand.com/win_installers/) for the bladeRF 2.0 micro xA4.
 
-You can find windows installer here
-
-Instalation tutorial and binding to Matlab here
-
-## Instalation
-
-For blade A4x, folow steps at its oficial github wiki or follow instruction for Windows
-
-### Download required files
-
-#### Download the repository
-
-Download this repository as a ZIP file or make a git clone:
+Download the [v9.5 release](https://github.com/Jose4HM/ECHO/releases/tag/v9.5) or clone it:
 
 ```bash
-git clone https://github.com/Jose4HM/ECHO.git
+git clone --branch v9.5 https://github.com/Jose4HM/ECHO.git
 ```
 
-#### Download mat file
-
-MAT (.mat) files can be downloaded from [OSF repositorie](https://osf.io/sdm5b/files/osfstorage) in dataset folder. This is because total size of .mat files are around 16.4 GB. Place them in data folder.
+Open the ECHO root in MATLAB and run `setupProject()`. Place the [example capture or study recordings](../data/README.md) in `data/`.
 
 ## Organization
 
@@ -48,13 +26,15 @@ ECHO/
 │   ├── ECHO_samples.xlsx
 │   ├── m1_evaluate_ablation_ECHO.m
 │   ├── m2_ablation_metrics_ECHO.m
+│   ├── m3_rejection_analysis_ECHO.m
+│   ├── m4_benchmark_performance_ECHO.m
 │   ├── M1_results_ablation_ECHO.xlsx
 │   └── M2_ECHO_ablation_detailed_captures.xlsx
 ├── data/
 │   └── Here you have to put mat files.
 ├── src/
 │   ├── figures/
-│   │     ├── figures/
+│   │     ├── paper_figures/
 │   │     │       └── Here you find .fig, .pdf and .png of every figure
 │   │     ├── plot_diagnostic_radar.m
 │   │     ├── plot_figure2_frontend.m
@@ -66,13 +46,15 @@ ECHO/
 │   ├── echo_gui.m
 │   ├── frontend_dsp.m
 │   ├── main.m
+│   ├── reproduce_ablation_ECHO.m
+│   ├── synthetic_signal/
 │   ├── processing_vital_signs.m
 │   └── replotear.m
 ├── tests/
 │   └── bootstrap_comparison.m
 │   |── compare_traditional.m
 │   |── comparation_ECHO_vs_basic.xlsx
-│   |── comparation_ECHO_vs_basic.mat
+│   |── comparation_ECHO_vs_basic.mat (generated)
 │   └── search_rejected_capture.m
 ├── setupProject.m
 └── README.md
@@ -105,10 +87,10 @@ Here you need to put .mat files. For testing, you will find (on OSF repository) 
 
 ### cw.m
 
-You need to configure blade serial (if you are using blade nuand x4A).
+When one device is connected, `cw` selects it automatically. For multiple devices, set the selector in the MATLAB session:
 
 ```matlab
-cfg.serial = 'YOUR_BLADERF_SERIAL'; % Replace with the serial number of your SDR.
+setenv('ECHO_BLADERF_SERIAL', 'YOUR_DEVICE_SERIAL');
 ```
 
 cw configures a bladeRF SDR and performs continuous complex I/Q data acquisition for the ECHO platform. It generates a low-IF transmit tone, verifies receiver gain, measures baseline signal levels, optionally calibrates the transmit amplitude, and records a continuous block of received samples with integrity diagnostics.
@@ -278,7 +260,7 @@ replotear reloads a .mat recording and reprocesses it with the current ECHO pipe
 - `archivo`: recording file name or full path to a .mat file.
 - `mostrar_figura` (optional): logical flag to show the diagnostic plot. Default: true.
 - `generar_figuras_paper` (optional): logical flag to generate paper figures. Default: false.
-- `directorio_figuras` (optional): output folder for paper figures. Default: `fullfile(pwd,'tests','paper_figures')`.
+- `directorio_figuras` (optional): output folder for paper figures. Default: `src/figures/paper_figures/` in the ECHO checkout.
 
 #### Outputs
 
@@ -302,7 +284,7 @@ replotear reloads a .mat recording and reprocesses it with the current ECHO pipe
 ```matlab
 [rpm, bpm, info, front_info] = replotear('S1_1.mat');
 [rpm, bpm, info, front_info] = replotear( ...
-    'S1_1.mat', true, true, 'C:\Users\Nitro5\MATLAB Drive\ECHO\figures');
+    'S1_1.mat', true, true, fullfile(tempdir, 'echo_paper_figures'));
 ```
 
 ### compare_traditional.m

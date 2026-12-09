@@ -46,8 +46,7 @@ function [rx_continuous, cfg] = cw()
 %   signal processing is performed by subsequent ECHO modules.
 
 cfg = struct();              % Initialize configuration structure for bladeRF parameters
-%cfg.serial = '8c14dec0ebc947b88424691d0dbf744f';
-cfg.serial = 'YOUR_BLADERF_SERIAL'; % Replace with the serial number of your SDR.
+deviceSerial = strtrim(getenv('ECHO_BLADERF_SERIAL'));
 
 % RF parameters: carrier frequency, sampling rate, and bandwidth.
 cfg.fc = 5.94e9;             % RF carrier frequency (Hz).
@@ -108,7 +107,19 @@ if exist('bladeRF', 'class') ~= 8 && exist('bladeRF', 'file') ~= 2
 end
 
 fprintf('Opening bladeRF...\n');
-b = bladeRF(['*:serial=' cfg.serial]);
+if isempty(deviceSerial)
+    devices = bladeRF.devices();
+    if isempty(devices)
+        error('ECHO:NoBladeRF', 'Connect a bladeRF device before starting acquisition.');
+    end
+    if numel(devices) > 1
+        error('ECHO:MultipleBladeRF', ...
+            'Set ECHO_BLADERF_SERIAL to select one of the connected bladeRF devices.');
+    end
+    deviceSerial = devices(1).serial;
+end
+b = bladeRF(['*:serial=' deviceSerial]);
+cfg.serial = b.info.serial;
 cleanup_obj = onCleanup(@() cleanup_bladerf(b, cfg));
 
 cfg = configure_bladerf(b, cfg);
